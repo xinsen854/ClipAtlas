@@ -11,6 +11,7 @@ from clipatlas.api.errors import register_error_handlers
 from clipatlas.api.maintenance import install_maintenance_gate
 from clipatlas.api.routes.auto_director import router as auto_director_router
 from clipatlas.api.routes.exports import router as exports_router
+from clipatlas.api.routes.examples import router as examples_router
 from clipatlas.api.routes.hypit import router as hypit_router
 from clipatlas.api.routes.index_results import router as index_results_router
 from clipatlas.api.routes.library import router as library_router
@@ -98,6 +99,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
     app = FastAPI(title="ClipAtlas API", version=__version__, lifespan=_lifespan)
+    app.include_router(examples_router)
     install_maintenance_gate(app)
 
     app.state.settings_store = build_settings_store()

@@ -59,6 +59,7 @@ for exe_name in ("ffmpeg.exe", "ffprobe.exe"):
         binaries.append((str(src), "bin"))
 
 # Frontend bundle
+datas.append((str(PROJECT_ROOT / "clipatlas" / "examples" / "media"), "clipatlas/examples/media"))
 frontend_dist = PROJECT_ROOT / "frontend" / "dist"
 if frontend_dist.is_dir():
     datas.append((str(frontend_dist), "frontend_dist"))

@@ -15,6 +15,8 @@ import { Button, Layout, Menu, Space, Tag, Tooltip, Typography } from 'antd'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { getHealth } from '../api/health'
+import { getSettings } from '../api/settings'
+import { WelcomePage } from '../features/settings/WelcomePage'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { useAppStore } from '../stores/useAppStore'
 import { setLanguage, useLanguage } from '../language'
@@ -54,6 +56,10 @@ export function AppShell() {
     refetchInterval: () => (document.visibilityState === 'visible' ? 30_000 : false),
   })
   const healthOk = healthQuery.isSuccess && healthQuery.data.status === 'ok'
+  const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: getSettings, retry: false })
+  const welcome = location.pathname === '/' && settingsQuery.isSuccess &&
+    !settingsQuery.data.bailian_api_key_configured && !settingsQuery.data.qwen_api_key_configured &&
+    localStorage.getItem('clipatlas.onboarding.dismissed') !== '1'
 
   async function handleMenuClick(key: string): Promise<void> {
     await navigate(key)
@@ -85,7 +91,7 @@ export function AppShell() {
             {healthQuery.isSuccess && healthQuery.data?.version ? <Tag>v{healthQuery.data.version}</Tag> : null}{healthQuery.isPending ? <Tag>服务检测中</Tag> : healthOk ? <Tag color="success">服务正常</Tag> : <Tag color="error">服务未连接</Tag>}
           </Space>
         </Header>
-        <Content data-testid="app-content-scroll" style={{ padding: 24, overflow: 'auto', minHeight: 0 }}><Outlet /></Content>
+        <Content data-testid="app-content-scroll" style={{ padding: 24, overflow: 'auto', minHeight: 0 }}>{welcome ? <WelcomePage /> : <Outlet />}</Content>
       </Layout>
     </Layout>
   )

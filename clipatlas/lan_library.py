@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from clipatlas.api.errors import register_error_handlers
+from clipatlas.api.routes.search import search_local_annotations
 from clipatlas.catalog.store import CatalogStore
 from clipatlas.asr.store import ASRStore
 from clipatlas.embeddings.qwen import QwenTextEmbeddingProvider
@@ -120,6 +121,8 @@ def create_library_app(data_root: Path) -> FastAPI:
     cache_root = (root / "library-cache").resolve()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_root = root
+    app.state.library_catalog = catalog
+    app.add_api_route('/api/v1/search/local', search_local_annotations, methods=['GET'])
 
     @app.middleware("http")
     async def read_only(request: Request, call_next):

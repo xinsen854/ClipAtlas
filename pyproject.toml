@@ -40,6 +40,7 @@ dev = [
 include = ["clipatlas*"]
 
 [tool.setuptools.package-data]
+"clipatlas.examples" = ["media/*.mp4"]
 "clipatlas.hypit" = ["wavespeed_provider/**/*.json", "wavespeed_provider/**/*.js"]
 
 [tool.pytest.ini_options]

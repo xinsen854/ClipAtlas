@@ -13,6 +13,7 @@ import { RoughCutPage } from '../features/roughcut/RoughCutPage'
 import { RulesPage } from '../features/rules/RulesPage'
 import { SearchPage } from '../features/search/SearchPage'
 import { SettingsPage } from '../features/settings/SettingsPage'
+import { WelcomePage } from '../features/settings/WelcomePage'
 import { FineCutMountPage } from '../integrations/finecut/FineCutMountPage'
 import { HypitPage } from '../features/hypit/HypitPage'
 
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
       { path: 'finecut/:planId', element: <FineCutMountPage /> },
       { path: 'hypit', element: <HypitPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'welcome', element: <WelcomePage /> },
     ],
   },
 ])

@@ -26,12 +26,13 @@ import { ErrorBlock } from '../../components/ErrorBlock'
 import { PageHeader } from '../../components/PageHeader'
 import { SearchHitPreview } from './SearchHitPreview'
 import { HighlightText } from './HighlightText'
+import { apiRequest } from '../../api/client'
 import { useAppStore } from '../../stores/useAppStore'
 import { readableSourcePath } from '../../utils/sourcePath'
 
 const SEARCH_LIMIT = 20
 
-type SearchMode = 'hybrid' | 'video-5s' | 'video-30s' | 'semantic'
+type SearchMode = 'hybrid' | 'video-5s' | 'video-30s' | 'semantic' | 'local'
 type SearchRequest = { q: string; mode: SearchMode }
 type SearchResult =
   | { kind: 'hybrid'; hits: HybridSearchHit[] }
@@ -256,7 +257,7 @@ type SearchPageProps = {
 export function SearchPage({ projectIds }: SearchPageProps = {}) {
   const currentProjectId = useAppStore((state) => state.currentProjectId)
   const [query, setQuery] = useState('')
-  const [searchMode, setSearchMode] = useState<SearchMode>('hybrid')
+  const [searchMode, setSearchMode] = useState<SearchMode>(() => new URLSearchParams(window.location.search).get('mode') === 'local' ? 'local' : 'hybrid')
   const [expandedSegmentId, setExpandedSegmentId] = useState<string | null>(null)
 
   async function acrossProjects<T extends ScoredHit>(
@@ -269,6 +270,11 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
 
   const searchMutation = useMutation<SearchResult, Error, SearchRequest>({
     mutationFn: async ({ q, mode }) => {
+      if (mode === 'local') return {
+        kind: 'semantic', hits: await acrossProjects((projectId) => apiRequest<SemanticSearchHit[]>(
+          `/api/v1/search/local?${new URLSearchParams({ q, ...(projectId ? { project_id: projectId } : {}) })}`,
+        )),
+      }
       if (mode === 'hybrid') {
         return {
           kind: 'hybrid',
@@ -321,6 +327,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
             <Radio.Button value="video-5s">视频向量 · 5 秒</Radio.Button>
             <Radio.Button value="video-30s">视频向量 · 30 秒</Radio.Button>
             <Radio.Button value="semantic">深度语义标注</Radio.Button>
+            <Radio.Button value="local">本地标注（免 Key）</Radio.Button>
           </Radio.Group>
           <Input.TextArea
             aria-label="搜索素材"

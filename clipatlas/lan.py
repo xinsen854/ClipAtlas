@@ -41,7 +41,7 @@ class MatchBody(BaseModel):
 
 
 ALLOWED = re.compile(
-    r"^/(?:health|api/v1/projects|api/v1/search/(?:hybrid|segments|video-chunks)"
+    r"^/(?:health|api/v1/projects|api/v1/search/(?:hybrid|segments|video-chunks|local)"
     r"|api/v1/videos/[0-9a-fA-F-]{36}/(?:index-thumbnail|source-media))$"
 )
 
