@@ -231,6 +231,7 @@ function BatchWorkspace({ projectId }: { projectId: string }) {
             </Space>
           </> : null}
           <Upload.Dragger aria-label="批量真人旁白文件" accept="audio/*" multiple disabled={busy}
+            beforeUpload={() => false}
             showUploadList={false}
             onChange={(info) => {
               const incoming = info.fileList

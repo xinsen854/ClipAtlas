@@ -32,5 +32,8 @@ export default defineConfig({
     // tests were timing out at the 5s default while passing standalone.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // Keep AntD/jsdom suites within memory and CPU limits on desktop machines.
+    maxWorkers: 1,
+    fileParallelism: false,
   },
 })
