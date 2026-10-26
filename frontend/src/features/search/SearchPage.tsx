@@ -71,11 +71,11 @@ function formatTimestamp(ms: number): string {
 function TagGroup({ values, query = '' }: { values: string[]; query?: string }) {
   if (!values.length) return <Typography.Text type="secondary">—</Typography.Text>
   return (
-    <Space size={[4, 4]} wrap>
+    <Flex gap={4} wrap style={{ minWidth: 0, maxWidth: '100%' }}>
       {values.map((value, index) => (
-        <Tag key={`${value}-${index}`}><HighlightText text={value} query={query} /></Tag>
+        <Tag key={`${value}-${index}`} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: '100%' }}><HighlightText text={value} query={query} /></Tag>
       ))}
-    </Space>
+    </Flex>
   )
 }
 
