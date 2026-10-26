@@ -289,7 +289,7 @@ export function SettingsPage() {
         title="设置"
         description="配置阿里云百炼、语音和剪映参数。保存后需重启 ClipAtlas 才会生效。"
         extra={
-          <Button onClick={() => setLogsOpen(true)}>运行日志</Button>
+          <Flex gap={8}><Button href="/welcome">首次使用与示例</Button><Button onClick={() => setLogsOpen(true)}>运行日志</Button></Flex>
         }
       />
       <LogViewerModal open={logsOpen} onClose={() => setLogsOpen(false)} />
@@ -389,7 +389,7 @@ export function SettingsPage() {
                 label="草稿根目录"
                 extra={sourceExtra(settings.jianying_draft_root)}
               >
-                <PathPickerInput placeholder="例如 E:/JianyingPro Drafts" />
+                <PathPickerInput placeholder="选择本机草稿目录" />
               </Form.Item>
               <Form.Item
                 name="jianying_install_dir"
@@ -399,7 +399,7 @@ export function SettingsPage() {
                   '只填写剪映安装文件夹，不要填写 exe 或启动参数。',
                 )}
               >
-                <PathPickerInput placeholder="例如 D:/jianyingPro" />
+                <PathPickerInput placeholder="选择本机 J-Y 安装目录" />
               </Form.Item>
               <Form.Item
                 name="jianying_user_data"
@@ -431,7 +431,7 @@ export function SettingsPage() {
                   '只填写剪映 .exe 文件路径，不要附加 --src1 等启动参数。',
                 )}
               >
-                <PathPickerInput picker="file" placeholder="例如 D:/jianyingPro/JianyingPro.exe" />
+                <PathPickerInput picker="file" placeholder="选择本机 J-Y 程序文件" />
               </Form.Item>
             </SettingsSection>
 

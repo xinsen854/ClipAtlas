@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from clipatlas.domain.models import utc_now
 
-DEFAULT_JIANYING_DRAFT_ROOT = "./data/exports/jianying-drafts"
+DEFAULT_JIANYING_DRAFT_ROOT = "./data/exports/J-Y-drafts"
 
 
 def validate_draft_name(value: str) -> str:
