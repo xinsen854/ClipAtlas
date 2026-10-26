@@ -25,6 +25,7 @@ import {
 import { ErrorBlock } from '../../components/ErrorBlock'
 import { PageHeader } from '../../components/PageHeader'
 import { SearchHitPreview } from './SearchHitPreview'
+import { HighlightText } from './HighlightText'
 import { useAppStore } from '../../stores/useAppStore'
 import { readableSourcePath } from '../../utils/sourcePath'
 
@@ -66,12 +67,12 @@ function formatTimestamp(ms: number): string {
   return `${String(minutes).padStart(2, '0')}:${seconds.toFixed(3).padStart(6, '0')}`
 }
 
-function TagGroup({ values }: { values: string[] }) {
+function TagGroup({ values, query = '' }: { values: string[]; query?: string }) {
   if (!values.length) return <Typography.Text type="secondary">—</Typography.Text>
   return (
     <Space size={[4, 4]} wrap>
       {values.map((value, index) => (
-        <Tag key={`${value}-${index}`}>{value}</Tag>
+        <Tag key={`${value}-${index}`}><HighlightText text={value} query={query} /></Tag>
       ))}
     </Space>
   )
@@ -81,7 +82,7 @@ function originLabel(hit: SemanticSearchHit): string {
   return hit.annotation.origin === 'human' ? '人工修正' : 'AI 标注'
 }
 
-function HybridHitCard({ hit, index }: { hit: HybridSearchHit; index: number }) {
+function HybridHitCard({ hit, index, query }: { hit: HybridSearchHit; index: number; query: string }) {
   return (
     <Card
       key={`${hit.video_id}-${hit.source_start_ms}-${hit.source_end_ms}`}
@@ -98,6 +99,10 @@ function HybridHitCard({ hit, index }: { hit: HybridSearchHit; index: number }) 
       }
     >
       <Flex vertical gap={10}>
+        <Space wrap><Typography.Text strong>为什么命中</Typography.Text>
+          {hit.sources.map(source => <Tag key={source} color="blue">{{ visual: '画面', asr: '语音 ASR', ocr: '画面文字 OCR' }[source]}</Tag>)}
+          {hit.sources.includes('visual') ? <Typography.Text type="secondary">画面语义与查询相近；不代表逐字命中</Typography.Text> : null}
+        </Space>
         <SearchHitPreview videoId={hit.video_id} startMs={hit.source_start_ms} endMs={hit.source_end_ms} />
         <Typography.Text type="secondary">
           {formatTimestamp(hit.source_start_ms)} — {formatTimestamp(hit.source_end_ms)}
@@ -105,13 +110,13 @@ function HybridHitCard({ hit, index }: { hit: HybridSearchHit; index: number }) 
         {hit.asr_texts.length ? (
           <Flex gap={8} wrap>
             <Typography.Text type="secondary">ASR 命中</Typography.Text>
-            <TagGroup values={hit.asr_texts} />
+            <TagGroup values={hit.asr_texts} query={query} />
           </Flex>
         ) : null}
         {hit.ocr_texts.length ? (
           <Flex gap={8} wrap>
             <Typography.Text type="secondary">OCR 命中</Typography.Text>
-            <TagGroup values={hit.ocr_texts} />
+            <TagGroup values={hit.ocr_texts} query={query} />
           </Flex>
         ) : null}
         <Typography.Text copyable={{ text: readableSourcePath(hit.source_uri) }}>{readableSourcePath(hit.source_uri)}</Typography.Text>
@@ -132,6 +137,7 @@ function VideoHitCard({ hit, index }: { hit: VideoChunkSearchHit; index: number 
           <Tag>{`#${index + 1}`}</Tag>
           <Tag>{`匹配分数 ${hit.score.toFixed(4)}`}</Tag>
           <Tag>{vectorLabel}</Tag>
+          <Tag color="blue">命中来源：画面</Tag>
         </Space>
       }
     >
@@ -149,11 +155,13 @@ function VideoHitCard({ hit, index }: { hit: VideoChunkSearchHit; index: number 
 function SemanticHitCard({
   hit,
   index,
+  query,
   expanded,
   onToggle,
 }: {
   hit: SemanticSearchHit
   index: number
+  query: string
   expanded: boolean
   onToggle: () => void
 }) {
@@ -176,9 +184,13 @@ function SemanticHitCard({
       }
     >
       <Flex vertical gap={12}>
+        <Space wrap><Typography.Text strong>为什么命中</Typography.Text>
+          <Tag color="blue">{hit.annotation.origin === 'human' ? '人工标注' : '画面'}</Tag>
+          <Typography.Text type="secondary">根据有效标注匹配；高亮显示与查询相同的词语</Typography.Text>
+        </Space>
         <SearchHitPreview videoId={hit.video_id} startMs={hit.source_start_ms} endMs={hit.source_end_ms} />
         <Typography.Paragraph style={{ marginBottom: 0 }}>
-          {hit.effective_description}
+          <HighlightText text={hit.effective_description} query={query} />
         </Typography.Paragraph>
         <Typography.Text type="secondary">
           {formatTimestamp(hit.source_start_ms)} — {formatTimestamp(hit.source_end_ms)}
@@ -186,29 +198,29 @@ function SemanticHitCard({
         <Flex gap={12} wrap>
           <Space size={[4, 4]} wrap>
             <Typography.Text type="secondary">人物</Typography.Text>
-            <TagGroup values={hit.annotation.characters} />
+            <TagGroup values={hit.annotation.characters} query={query} />
           </Space>
           <Space size={[4, 4]} wrap>
             <Typography.Text type="secondary">动作</Typography.Text>
-            <TagGroup values={hit.annotation.actions} />
+            <TagGroup values={hit.annotation.actions} query={query} />
           </Space>
           <Space size={[4, 4]} wrap>
             <Typography.Text type="secondary">场景</Typography.Text>
-            <TagGroup values={hit.annotation.scene} />
+            <TagGroup values={hit.annotation.scene} query={query} />
           </Space>
           <Space size={[4, 4]} wrap>
             <Typography.Text type="secondary">情绪</Typography.Text>
-            <TagGroup values={hit.annotation.emotions} />
+            <TagGroup values={hit.annotation.emotions} query={query} />
           </Space>
         </Flex>
 
         {expanded ? (
           <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>
             <Descriptions.Item label="物体">
-              <TagGroup values={hit.annotation.objects} />
+              <TagGroup values={hit.annotation.objects} query={query} />
             </Descriptions.Item>
             <Descriptions.Item label="画面文字 / OCR">
-              <TagGroup values={hit.annotation.ocr} />
+              <TagGroup values={hit.annotation.ocr} query={query} />
             </Descriptions.Item>
             <Descriptions.Item label="镜头类型">
               {hit.annotation.shot_type ?? '—'}
@@ -325,7 +337,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
           />
           <Flex justify="space-between" align="center" gap={12} wrap>
             <Typography.Text type="secondary">
-              混合召回会合并视觉、语音和画面文字证据；不会在这里触发 qwen3.8 深度分析。
+              高亮显示逐字匹配的查询词；语义相似但没有相同词语时不会强行高亮。
             </Typography.Text>
             <Button
               aria-label="搜索"
@@ -360,6 +372,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
               key={`${hit.video_id}-${hit.source_start_ms}-${hit.source_end_ms}`}
               hit={hit}
               index={index}
+              query={searchMutation.variables?.q ?? ''}
             />
           ))
         : null}
@@ -374,6 +387,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
               key={hit.segment_id}
               hit={hit}
               index={index}
+              query={searchMutation.variables?.q ?? ''}
               expanded={expandedSegmentId === hit.segment_id}
               onToggle={() =>
                 setExpandedSegmentId(expandedSegmentId === hit.segment_id ? null : hit.segment_id)
