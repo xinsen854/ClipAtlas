@@ -1,6 +1,6 @@
 export const DEFAULT_STORY_SKILL = {
   name: 'clipatlas-evidence-first.md',
-  label: 'Evidence First 编导',
+  label: '基于真实证据编导',
   description: '从已解析的多模态证据中寻找真实钩子，组织信息释放、情绪推进与结尾回报。',
   content: `# ClipAtlas Evidence First Story Director
 

@@ -156,6 +156,19 @@ beforeEach(() => {
 })
 
 describe('AutoDirectorPage', () => {
+  it('shows the running stage, prevents duplicate execution and retries a failed analysis', async () => {
+    let fail: (error: Error) => void = () => {}
+    vi.mocked(autoDirectorApi.analyzeStory).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    renderPage()
+    await screen.findByText(/已完成素材 1 个/)
+    fireEvent.click(screen.getByRole('button', { name: '分析故事' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('正在分析素材')
+    expect(screen.getByRole('button', { name: '分析故事' })).toBeDisabled()
+    fail(new Error('暂时不可用'))
+    fireEvent.click(await screen.findByRole('button', { name: '重试失败步骤' }))
+    expect(await screen.findByDisplayValue('结果前置')).toBeInTheDocument()
+    expect(autoDirectorApi.analyzeStory).toHaveBeenCalledTimes(2)
+  })
   it('uses the built-in evidence-first Story Skill without asking for a script or upload', async () => {
     renderPage()
 
@@ -163,7 +176,7 @@ describe('AutoDirectorPage', () => {
     expect(await screen.findByText(/已完成素材 1 个/)).toBeInTheDocument()
     expect(screen.getByText(/证据 14 条/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /上传文案/ })).not.toBeInTheDocument()
-    expect(screen.getByText('Evidence First 编导')).toBeInTheDocument()
+    expect(screen.getByText('基于真实证据编导')).toBeInTheDocument()
     expect(screen.getByText('内置 · 默认启用')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '分析故事' }))
 
@@ -180,9 +193,9 @@ describe('AutoDirectorPage', () => {
 
   it('replaces the built-in Story Skill with an uploaded file and can restore it', async () => {
     renderPage()
-    await screen.findByText('Evidence First 编导')
+    await screen.findByText('基于真实证据编导')
 
-    const input = screen.getByLabelText('替换为自定义 Story Skill')
+    const input = screen.getByLabelText('替换为自定义 编导规则')
     const customSkill = new File(['结果前置\n禁止虚构事实'], 'story.md', { type: 'text/markdown' })
     Object.defineProperty(customSkill, 'text', { value: async () => '结果前置\n禁止虚构事实' })
     fireEvent.change(input, { target: { files: [customSkill] } })
@@ -196,8 +209,8 @@ describe('AutoDirectorPage', () => {
       skillContent: '结果前置\n禁止虚构事实',
     }))
 
-    fireEvent.click(screen.getByRole('button', { name: '恢复内置 Skill' }))
-    expect(screen.getByText('Evidence First 编导')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '恢复内置规则' }))
+    expect(screen.getByText('基于真实证据编导')).toBeInTheDocument()
     expect(screen.getByText('内置 · 默认启用')).toBeInTheDocument()
   })
 

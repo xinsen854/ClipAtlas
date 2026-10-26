@@ -9,7 +9,7 @@ type ErrorBlockProps = {
 
 export function ErrorBlock({ error, title = '操作失败' }: ErrorBlockProps) {
   const apiError = error instanceof ApiError ? error : null
-  const message = apiError?.message ?? '发生未知错误'
+  const message = apiError?.message ?? (error instanceof Error ? error.message : '发生未知错误')
   const technical = apiError?.technicalMessage
 
   return (

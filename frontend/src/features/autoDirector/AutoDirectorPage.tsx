@@ -9,6 +9,7 @@ import {
   Segmented,
   Select,
   Space,
+  Steps,
   Tag,
   Typography,
 } from 'antd'
@@ -27,6 +28,7 @@ import {
 import { createRoughCutPlan, type CreateRoughCutInput } from '../../api/roughCut'
 import { listProjectSpeechProfiles } from '../../api/speech'
 import { ErrorBlock } from '../../components/ErrorBlock'
+import { TaskProgress } from '../../components/TaskProgress'
 import { useAppStore } from '../../stores/useAppStore'
 import { DEFAULT_STORY_SKILL } from './defaultStorySkill'
 
@@ -59,6 +61,11 @@ function cloneNodes(nodes: StoryOutlineNode[]): StoryOutlineNode[] {
 }
 
 export function AutoDirectorPage() {
+  const projectId = useAppStore((state) => state.currentProjectId)
+  return <AutoDirectorWorkspace key={projectId ?? 'none'} />
+}
+
+function AutoDirectorWorkspace() {
   const navigate = useNavigate()
   const projectId = useAppStore((state) => state.currentProjectId)
   const queryClient = useQueryClient()
@@ -78,6 +85,7 @@ export function AutoDirectorPage() {
     queryFn: () => getAutoDirectorReadiness(projectId as string),
     enabled: Boolean(projectId),
     retry: false,
+    refetchInterval: 5000,
   })
 
   const outlinesQuery = useQuery({
@@ -95,6 +103,7 @@ export function AutoDirectorPage() {
   })
 
   function adoptOutline(next: StoryOutline): void {
+    if (next.project_id !== useAppStore.getState().currentProjectId) return
     setOutline(next)
     setSummary(next.summary)
     setHookRationale(next.hook_rationale)
@@ -181,7 +190,7 @@ export function AutoDirectorPage() {
   const executeMutation = useMutation({
     mutationFn: async () => {
       if (!projectId || !outline || outline.status !== 'confirmed') {
-        throw new Error('请先确认 Story Outline')
+        throw new Error('请先确认 故事简纲')
       }
       if (voiceStrategy === 'tts' && !speechProfileId) {
         throw new Error('请选择现有 TTS 配音方案')
@@ -194,6 +203,7 @@ export function AutoDirectorPage() {
       })
     },
     onSuccess: (plan) => {
+      if (plan.project_id !== useAppStore.getState().currentProjectId) return
       void navigate(`/rough-cut/${encodeURIComponent(plan.id)}`)
     },
   })
@@ -202,16 +212,16 @@ export function AutoDirectorPage() {
     if (!file) return
     setSkillError(null)
     if (!STORY_SKILL_SUFFIX.test(file.name)) {
-      setSkillError('Story Skill 仅支持 .md / .txt / .json / .yaml / .yml')
+      setSkillError('编导规则 仅支持 .md / .txt / .json / .yaml / .yml')
       return
     }
     if (file.size > STORY_SKILL_MAX_BYTES) {
-      setSkillError('Story Skill 文件不能超过 200 KB')
+      setSkillError('编导规则 文件不能超过 200 KB')
       return
     }
     const content = (await file.text()).trim()
     if (!content) {
-      setSkillError('Story Skill 内容不能为空')
+      setSkillError('编导规则 内容不能为空')
       return
     }
     setSkill({ name: file.name, content, builtin: false })
@@ -257,7 +267,7 @@ export function AutoDirectorPage() {
   const readiness = readinessQuery.data
   const canAnalyze = Boolean(projectId && readiness?.ready && !busy)
   const canExecute = Boolean(
-    projectId && outline?.status === 'confirmed' && !executeMutation.isPending &&
+    projectId && outline?.status === 'confirmed' && !busy &&
     (voiceStrategy === 'original_audio' || speechProfileId),
   )
 
@@ -266,15 +276,21 @@ export function AutoDirectorPage() {
       <div>
         <Title level={2} style={{ marginBottom: 4 }}>自动编导</Title>
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          直接读取当前项目已经解析好的素材事实，用可替换 Story Skill 组织故事简纲；确认后选择声音来源并进入现有粗剪链路。
+          直接读取当前项目已经解析好的素材事实，用可替换 编导规则 组织故事简纲；确认后选择声音来源并进入现有粗剪链路。
         </Paragraph>
       </div>
 
       {!projectId ? <Alert type="warning" showIcon message="请先选择项目" /> : null}
 
-      <Card title="1. 当前项目素材 readiness" size="small">
+      <Steps size="small" current={executeMutation.isPending ? 3 : outline?.status === 'confirmed' ? 3 : outline ? 2 : readiness?.ready ? 1 : 0}
+        items={[{ title: '选择项目素材' }, { title: '生成方向与节点' }, { title: '编辑并确认' }, { title: '匹配镜头与生成草稿' }]} />
+      {busy ? <TaskProgress label={analyzeMutation.isPending ? '正在分析素材，生成故事方向和内容节点' :
+        executeMutation.isPending ? '正在准备声音、匹配镜头并生成可编辑草稿' : '正在保存并确认故事简纲'} /> : null}
+
+      <Card title="1. 当前项目素材状态" size="small">
         {readinessQuery.isLoading ? <Text>正在读取素材状态…</Text> : null}
-        {readinessQuery.error ? <Alert type="error" showIcon message="素材状态读取失败" description={errorText(readinessQuery.error)} /> : null}
+        {readinessQuery.error ? <Alert type="error" showIcon message="素材状态读取失败" description={errorText(readinessQuery.error)}
+          action={<Button onClick={() => void readinessQuery.refetch()}>重试读取</Button>} /> : null}
         {readiness ? (
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
             <Space wrap>
@@ -290,7 +306,7 @@ export function AutoDirectorPage() {
         ) : null}
       </Card>
 
-      <Card title="2. Story Skill" size="small">
+      <Card title="2. 编导规则" size="small">
         <div
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
@@ -305,10 +321,10 @@ export function AutoDirectorPage() {
               {skill.builtin ? DEFAULT_STORY_SKILL.description : '当前使用已上传的编导规则，仅按文本读取，不执行任何代码。'}
             </Text>
             <Space wrap>
-              <span>替换为自定义 Skill</span>
+              <span>替换为自定义规则</span>
               <label>
                 <input
-                aria-label="替换为自定义 Story Skill"
+                aria-label="替换为自定义 编导规则"
                 type="file"
                 accept=".md,.txt,.json,.yaml,.yml"
                 style={{ display: 'none' }}
@@ -319,32 +335,38 @@ export function AutoDirectorPage() {
               <Text type="secondary">{skill.builtin ? '未选择文件' : skill.name}</Text>
             </Space>
             {!skill.builtin ? (
-              <Button size="small" onClick={restoreDefaultSkill}>恢复内置 Skill</Button>
+              <Button size="small" onClick={restoreDefaultSkill}>恢复内置规则</Button>
             ) : null}
             {skillError ? <Alert type="error" showIcon message={skillError} /> : null}
           </Space>
         </div>
         <Space style={{ marginTop: 12 }}>
-          <Button type="primary" disabled={!canAnalyze} loading={analyzeMutation.isPending} onClick={() => analyzeMutation.mutate()}>
+          <Button aria-label={outline ? "重新分析" : "分析故事"} type="primary" disabled={!canAnalyze} loading={analyzeMutation.isPending} onClick={() => analyzeMutation.mutate()}>
             {outline ? '重新分析' : '分析故事'}
           </Button>
-          {outline ? <Text type="secondary">重新分析会创建新 revision，不覆盖当前有效故事简纲。</Text> : null}
+          {outline ? <Text type="secondary">重新分析会创建新修订版，不覆盖当前有效故事简纲。</Text> : null}
         </Space>
       </Card>
 
-      {mutationError ? <ErrorBlock error={mutationError} title="自动编导操作失败" /> : null}
+      {mutationError ? <Space direction="vertical"><ErrorBlock error={mutationError} title="自动编导操作失败" />
+        <Button disabled={busy} onClick={() => {
+          if (analyzeMutation.error) analyzeMutation.mutate()
+          else if (confirmMutation.error) confirmMutation.mutate()
+          else saveMutation.mutate()
+        }}>重试失败步骤</Button></Space> : null}
+      {outlinesQuery.error ? <Alert type="error" message="历史故事读取失败" action={<Button onClick={() => void outlinesQuery.refetch()}>重试读取历史</Button>} /> : null}
 
       <Card
         title="3. 故事简纲"
         size="small"
         extra={outline ? (
           <Space>
-            <Tag>Revision {outline.revision}</Tag>
+            <Tag>修订 {outline.revision}</Tag>
             <Tag color={outline.status === 'confirmed' ? 'success' : 'processing'}>{outline.status === 'confirmed' ? '已确认' : '草稿'}</Tag>
           </Space>
         ) : null}
       >
-        {!outline ? <Empty description="分析 Story Skill 后，这里显示 Evidence First 故事简纲" /> : (
+        {!outline ? <Empty description="分析 编导规则 后，这里显示 基于真实证据 故事简纲" /> : (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             {(outlinesQuery.data?.length ?? 0) > 1 ? (
               <Select
@@ -352,7 +374,7 @@ export function AutoDirectorPage() {
                 value={outline.id}
                 options={(outlinesQuery.data ?? []).map((item) => ({
                   value: item.id,
-                  label: `Revision ${item.revision}${item.status === 'confirmed' ? ' · 已确认' : ''}`,
+                  label: `修订 ${item.revision}${item.status === 'confirmed' ? ' · 已确认' : ''}`,
                 }))}
                 onChange={(id) => {
                   const selected = outlinesQuery.data?.find((item) => item.id === id)
@@ -428,7 +450,7 @@ export function AutoDirectorPage() {
                       style={{ width: 180 }}
                       type="number"
                       min={1}
-                      suffix="ms"
+                      suffix="毫秒"
                       value={node.estimated_duration_ms}
                       disabled={outline.status === 'confirmed'}
                       onChange={(event) => updateNode(index, { estimated_duration_ms: Math.max(1, Number(event.target.value) || 1) })}
@@ -441,7 +463,7 @@ export function AutoDirectorPage() {
                         <div key={evidence.evidence_id} style={{ borderLeft: '3px solid #d8ccc3', paddingLeft: 10 }}>
                           <Text>{evidence.text}</Text><br />
                           <Text type="secondary">
-                            {evidence.source_name || evidence.video_id} · {evidence.start_ms}–{evidence.end_ms} ms · {evidence.kind}
+                            {evidence.source_name || evidence.video_id} · {evidence.start_ms}–{evidence.end_ms} ms · {{ visual: '画面', asr: '语音 ASR', ocr: '画面文字 OCR' }[evidence.kind]}
                           </Text>
                         </div>
                       ))}
@@ -468,7 +490,7 @@ export function AutoDirectorPage() {
               >
                 确认故事简纲
               </Button>
-              <Text type="secondary">确认只冻结当前故事简纲 revision；确认后再选择声音策略。</Text>
+              <Text type="secondary">确认只冻结当前故事简纲修订版；确认后再选择声音策略。</Text>
             </Space>
           </Space>
         )}
@@ -489,7 +511,7 @@ export function AutoDirectorPage() {
             />
 
             {voiceStrategy === 'original_audio' ? (
-              <Text type="secondary">使用 Story 节点已有 ASR 对应的真实原视频语音；没有 ASR 的节点仍按 Visual-only 保留。</Text>
+              <Text type="secondary">使用 故事节点已有 ASR 对应的真实原视频语音；没有 ASR 的节点仍按 仅画面 保留。</Text>
             ) : null}
 
             {voiceStrategy === 'tts' ? (
@@ -519,7 +541,8 @@ export function AutoDirectorPage() {
             ) : null}
 
             {executeMutation.error ? (
-              <Alert type="error" showIcon message="故事粗剪生成失败" description={errorText(executeMutation.error)} />
+              <Alert type="error" showIcon message="故事粗剪生成失败" description={errorText(executeMutation.error)}
+                action={<Button disabled={busy} onClick={() => executeMutation.mutate()}>重试生成草稿</Button>} />
             ) : null}
 
             <Space wrap>
