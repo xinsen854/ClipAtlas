@@ -25,6 +25,8 @@ export type LibraryRoot = {
 }
 
 export type LibraryItem = {
+  layers?: { number: number; label: string; status: string; completed: number; total: number; detail: string }[]
+  estimated_remaining_seconds?: number | null
   id: string
   root_id: string
   source_path: string
@@ -46,6 +48,12 @@ export type LibraryItem = {
 }
 
 export type LibrarySummary = Record<LibraryItemStatus, number>
+
+export function getQueueEstimate(projectId?: string | null): Promise<{
+  remaining_items: number; estimated_remaining_seconds: number | null; sample_count: number; paused: boolean
+}> {
+  return apiRequest(`/api/v1/library/queue-estimate${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`)
+}
 
 export type LibraryProcessingState = {
   available: boolean

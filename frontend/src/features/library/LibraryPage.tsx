@@ -5,6 +5,7 @@ import { Alert, Button, Card, Flex, Select, Space, Statistic, Tag, Typography } 
 
 import {
   getLibraryItems,
+  getQueueEstimate,
   getLibraryProcessingState,
   getLibrarySummary,
   listLibraryRoots,
@@ -54,6 +55,10 @@ function usePageVisible(): boolean {
 export function LibraryPage() {
   const pageVisible = usePageVisible()
   const currentProjectId = useAppStore((state) => state.currentProjectId)
+  const estimateQuery = useQuery({
+    queryKey: ['library', 'queue-estimate', currentProjectId],
+    queryFn: () => getQueueEstimate(currentProjectId), refetchInterval: pageVisible ? 5000 : false,
+  })
   const [rootDialogOpen, setRootDialogOpen] = useState(false)
   const [maintenanceBusy, setMaintenanceBusy] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -131,6 +136,13 @@ export function LibraryPage() {
 
   return (
     <Flex vertical gap={20}>
+      {estimateQuery.data ? <Alert type="info" showIcon message={
+        estimateQuery.data.paused ? '队列已暂停，继续解析后重新估算时间' :
+        estimateQuery.data.remaining_items === 0 ? '解析队列已完成' :
+        estimateQuery.data.estimated_remaining_seconds == null ?
+          `剩余 ${estimateQuery.data.remaining_items} 条素材，正在积累样本或重新估算时间` :
+          `剩余 ${estimateQuery.data.remaining_items} 条，预计约 ${Math.ceil(estimateQuery.data.estimated_remaining_seconds / 60)} 分钟`
+      } description="根据本次运行已完成素材的耗时与文件大小估算，网络与素材内容会影响实际时间；展开每条素材可查看 14 层进度。" /> : null}
       <PageHeader
         title="素材库"
         description="管理本地素材目录和解析状态。素材解析一次后可跨项目复用。"

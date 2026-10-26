@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol
@@ -101,6 +102,8 @@ class SequentialLibraryWorker:
         self._ocr_indexer = ocr_indexer
         self._media_type_annotator = media_type_annotator
         self.operation_lock = asyncio.Lock()
+        self.processing_started: dict[UUID, float] = {}
+        self.processing_samples: deque[tuple[int, float]] = deque(maxlen=20)
 
     @property
     def indexer(self) -> SemanticIndexerLike | None:
@@ -203,6 +206,8 @@ class SequentialLibraryWorker:
         def on_stage(status: LibraryItemStatus) -> None:
             self._store.set_status(item.id, status)
 
+        started_at = time.monotonic()
+        self.processing_started[item.id] = started_at
         try:
             prepared = await self._load_or_prepare(item, on_stage)
             source = Path(item.source_path)
@@ -289,8 +294,11 @@ class SequentialLibraryWorker:
             )
             self._store.fail(item.id, error_text)
             return
+        finally:
+            self.processing_started.pop(item.id, None)
 
         self._store.complete(item.id, prepared.video.id)
+        self.processing_samples.append((item.size_bytes, time.monotonic() - started_at))
 
     def supplement_candidates(self) -> dict[str, int]:
         """增补解析：把失败、中断残留、缺数据的素材放回队列。

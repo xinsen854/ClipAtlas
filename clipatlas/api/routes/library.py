@@ -1,6 +1,8 @@
 import asyncio
 import os
 import sqlite3
+import math
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, Protocol, cast
@@ -14,6 +16,7 @@ from clipatlas.concurrency import drain_on_cancel
 from clipatlas.domain.models import AnnotationOrigin, SemanticAnnotation
 from clipatlas.library.cache_location import CacheMoveResult, move_library_cache
 from clipatlas.library.index_progress import LibraryIndexProgressReader, VideoIndexProgress
+from clipatlas.library.capability_progress import CapabilityProgress, capability_progress
 from clipatlas.library.maintenance import LibraryMaintenance, LibraryResetResult
 from clipatlas.library.models import LibraryItem, LibraryItemStatus, LibraryRoot, ScanReport
 from clipatlas.library.store import LibraryStore
@@ -110,11 +113,58 @@ class LibraryProcessingState(BaseModel):
 
 
 class LibraryItemDetailResponse(LibraryItem):
+    layers: list[CapabilityProgress] = Field(default_factory=list)
+    estimated_remaining_seconds: int | None = None
     prepared_video_id: UUID | None = None
     index_progress: VideoIndexProgress | None = None
     processing_stage: Literal["visual", "asr", "ocr", "finalizing"] | None = None
     processing_stages: list[Literal["visual", "asr", "ocr"]] = Field(default_factory=list)
     progress_updated_at: datetime | None = None
+
+
+class QueueEstimate(BaseModel):
+    remaining_items: int
+    estimated_remaining_seconds: int | None = None
+    sample_count: int = 0
+    paused: bool
+
+
+def _estimate(request: Request, items: list[LibraryItem]) -> tuple[int | None, int]:
+    worker = getattr(request.app.state, 'library_worker', None)
+    samples = list(getattr(worker, 'processing_samples', []))
+    total_bytes = sum(size for size, _ in samples)
+    total_seconds = sum(seconds for _, seconds in samples)
+    if not items:
+        return 0, len(samples)
+    if not total_bytes or not total_seconds:
+        return None, len(samples)
+    starts = getattr(worker, 'processing_started', {})
+    now = time.monotonic()
+    remaining = [item.size_bytes * total_seconds / total_bytes -
+                 (now - starts[item.id] if item.id in starts else 0) for item in items]
+    # An overrun is uncertain; do not show a permanent zero-second countdown.
+    if any(seconds <= 0 for seconds in remaining):
+        return None, len(samples)
+    return math.ceil(sum(remaining)), len(samples)
+
+
+@router.get('/queue-estimate', response_model=QueueEstimate)
+def queue_estimate(request: Request, project_id: UUID | None = None) -> QueueEstimate:
+    items: list[LibraryItem] = []
+    offset = 0
+    while True:
+        page = _store(request).list_items(project_id=project_id, limit=500, offset=offset)
+        items.extend(item for item in page if item.status in {
+            LibraryItemStatus.QUEUED, LibraryItemStatus.PROBING,
+            LibraryItemStatus.SCENE_DETECTION, LibraryItemStatus.FRAME_EXTRACTION,
+        })
+        if len(page) < 500:
+            break
+        offset += len(page)
+    estimate, samples = _estimate(request, items)
+    paused = _processing_supervisor(request).paused
+    return QueueEstimate(remaining_items=len(items), sample_count=samples, paused=paused,
+                         estimated_remaining_seconds=None if paused else estimate)
 
 
 class LibraryScannerLike(Protocol):
@@ -272,6 +322,12 @@ def get_item(request: Request, item_id: UUID) -> LibraryItemDetailResponse:
     if not isinstance(reader, LibraryIndexProgressReader):
         return result
     prepared = reader.get_for_item(item.id, item.fingerprint)
+    result.layers = capability_progress(
+        reader, item, prepared.video_id if prepared else None, prepared.progress if prepared else None,
+    )
+    if item.status in {LibraryItemStatus.PROBING, LibraryItemStatus.SCENE_DETECTION,
+                       LibraryItemStatus.FRAME_EXTRACTION}:
+        result.estimated_remaining_seconds = _estimate(request, [item])[0]
     if prepared is None:
         return result
     result.prepared_video_id = prepared.video_id

@@ -2,6 +2,7 @@ import { Button, Space, Table, Tag, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 
 import type { LibraryItem } from '../../api/library'
+import { CapabilityProgress } from './CapabilityProgress'
 import { libraryStatusLabels, type LibraryItemStatus } from '../../utils/statusMaps'
 
 const { Text } = Typography
@@ -45,6 +46,8 @@ export function LibraryItemTable({
       loading={loading}
       dataSource={items}
       pagination={false}
+      expandable={{ expandedRowRender: (item) => <CapabilityProgress itemId={item.id} />,
+        columnTitle: '14 层进度', columnWidth: 100 }}
       columns={[
         {
           title: '素材',
