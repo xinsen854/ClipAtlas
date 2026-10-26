@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from starlette.staticfiles import StaticFiles
+from clipatlas import __version__
 from clipatlas.lan_files import LocalFiles, fingerprint, source_path
 
 PORT = 29640
@@ -198,7 +199,7 @@ def create_gateway(*, host: bool = False, upstream: str = "http://127.0.0.1:8765
             except (httpx.HTTPError, ValueError):
                 pass
         return {"service": SERVICE, "name": socket.gethostname(), "host": host,
-                "online": online, "version": "1.0.4"}
+                "online": online, "version": __version__}
 
     if host:
         @app.get("/lan/match/{video_id}")
