@@ -24,8 +24,11 @@ binaries = []
 hiddenimports = []
 
 # 内嵌便携包全量（安装时从 _MEIPASS/app 复制到安装目录）
-if APP_SRC.is_dir():
-    datas.append((str(APP_SRC), "app"))
+if not (APP_SRC / 'ClipAtlas.exe').is_file() or not (APP_SRC / '_internal').is_dir():
+    raise SystemExit('请先构建完整的 ClipAtlas 便携包')
+# Runtime data, settings, logs and API keys must never enter the installer.
+datas.append((str(APP_SRC / 'ClipAtlas.exe'), 'app'))
+datas.append((str(APP_SRC / '_internal'), 'app/_internal'))
 
 a = Analysis(
     [str(PROJECT_ROOT / "installer.py")],

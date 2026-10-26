@@ -27,4 +27,5 @@ a.binaries = type(a.binaries)(
 a.binaries.append(('MSVCP140.dll', r'C:\Windows\System32\MSVCP140.dll', 'BINARY'))
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name='ClipAtlasSearchSetup',
-    console=False, upx=False, icon=str(root / 'assets' / 'clipatlas_icon.ico'))
+    console=False, upx=False, version=str(root / 'clipatlas_version_info.txt'),
+    icon=str(root / 'assets' / 'clipatlas_icon.ico'))

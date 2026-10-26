@@ -64,10 +64,13 @@ frontend_dist = PROJECT_ROOT / "frontend" / "dist"
 if frontend_dist.is_dir():
     datas.append((str(frontend_dist), "frontend_dist"))
 
-# First-run template: seed data/config/settings.json (masked secrets)
-template_dir = PROJECT_ROOT / "build" / "data-template"
-if (template_dir / "config" / "settings.json").is_file():
-    datas.append((str(template_dir), "data-template"))
+# Never bundle local settings, even a supposedly masked template.
+for notice in ('LICENSE', 'COMMERCIAL_LICENSE.md', 'THIRD_PARTY_NOTICES.md'):
+    datas.append((str(PROJECT_ROOT / notice), 'licenses'))
+ffmpeg_license = FFMPEG_BIN.parent / 'LICENSE'
+if not ffmpeg_license.is_file():
+    raise SystemExit('构建中止：FFmpeg 目录缺少 LICENSE')
+datas.append((str(ffmpeg_license), 'licenses/ffmpeg'))
 
 # Brand assets: installer header icon + future UI resources
 assets_dir = PROJECT_ROOT / "assets"
