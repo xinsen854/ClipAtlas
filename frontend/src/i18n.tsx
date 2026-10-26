@@ -7,6 +7,9 @@ type TranslationValue = string | ((value: string) => string)
 // Keep this list focused on product UI. User-entered project names, scripts and
 // media metadata are intentionally left untouched.
 const translations: Record<string, TranslationValue> = {
+  '原素材兜底': 'Source fallback',
+  '复用镜头兜底': 'Reused-shot fallback',
+  '通用候选': 'General candidates',
   '欢迎使用 ClipAtlas': 'Welcome to ClipAtlas',
   '首次使用与示例': 'Getting started & samples',
   '1. 配置百炼 / DashScope': '1. Configure Bailian / DashScope',
@@ -491,6 +494,7 @@ const translations: Record<string, TranslationValue> = {
 }
 
 const patterns: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
+  [/^参考区间：(.+)$/, (m) => `Reference range: ${m[1]}`],
   [/^(.+) · 含子目录$/, (m) => `${m[1]} · Include subfolders`],
   [/^已选 (\d+) \/ (\d+)$/, (m) => `${m[1]} selected / ${m[2]}`],
   [/^已收录 (\d+) 个本地视频$/, (m) => `${m[1]} local videos indexed`],

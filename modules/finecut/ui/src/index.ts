@@ -239,8 +239,9 @@ function sourceDisplayName(clip: TimelineClip, media: MediaReference | null | un
 }
 
 function markerLabel(marker: PresentationMarker): string {
-  if (marker === 'Fallback/Source') return 'Fallback / Source'
-  if (marker === 'Fallback/Reuse') return 'Fallback / Reuse'
+  if (marker === 'Fallback/Source') return '原素材兜底'
+  if (marker === 'Fallback/Reuse') return '复用镜头兜底'
+  if (marker === 'Generic') return '通用候选'
   return marker
 }
 
@@ -299,12 +300,12 @@ function candidateCard(
   const card = el('article', 'finecut-card')
   card.dataset.candidateId = item.candidate_id ?? item.requirement_id
   card.append(el('strong', undefined, item.source_quote || item.media_id))
-  appendMeta(card, '等级', item.display_level)
+  appendMeta(card, '等级', markerLabel(item.display_level))
   appendMeta(card, '文案重要度', item.importance)
   appendMeta(card, '素材', item.media_id)
   appendMeta(card, '源区间', `${formatMs(item.source_in_ms)} – ${formatMs(item.source_out_ms)}`)
   if (item.anchor_in_ms != null && item.anchor_out_ms != null) {
-    appendMeta(card, 'Anchor', `${formatMs(item.anchor_in_ms)} – ${formatMs(item.anchor_out_ms)}`)
+    appendMeta(card, '参考区间', `${formatMs(item.anchor_in_ms)} – ${formatMs(item.anchor_out_ms)}`)
   }
   appendMeta(card, '连续性', item.continuity_status)
   appendMeta(card, '画面族', item.visual_family)
@@ -350,7 +351,7 @@ function candidateSection(
 ): HTMLElement {
   const section = el('section', 'finecut-section')
   section.dataset.candidateSection = level
-  section.append(el('h3', undefined, level))
+  section.append(el('h3', undefined, markerLabel(level as PresentationMarker)))
   const matches = items.filter((item) => item.display_level === level)
   if (!matches.length) {
     section.append(el('div', 'finecut-empty', '暂无候选'))

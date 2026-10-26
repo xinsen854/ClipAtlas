@@ -84,7 +84,7 @@ export function LogViewerModal({ open, onClose }: { open: boolean; onClose: () =
                   {line.level}
                 </Tag>
                 <Typography.Text style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                  {line.text}
+                  {line.text.replace(/jianying/gi, 'J-Y')}
                 </Typography.Text>
               </Flex>
             ))
