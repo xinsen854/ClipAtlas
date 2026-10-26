@@ -2,9 +2,9 @@
 
 **把海量视频素材，变成可理解、可检索、可编导、可替换、可继续精剪的创作资产。**
 
-[中文](#中文) · [English](#english) · [项目源码](https://github.com/xinsen854/ClipAtlas) · [Hypit 开源项目](https://github.com/hypit-ai/hypit)
+[中文](#中文) · [English](#english) · [更新日志](CHANGELOG.md) · [下载 v1.2.0](https://github.com/xinsen854/ClipAtlas/releases/tag/v1.2.0) · [项目源码](https://github.com/xinsen854/ClipAtlas) · [Hypit 开源项目](https://github.com/hypit-ai/hypit)
 
-![ClipAtlas 工作流总览](docs/screenshots/workflow.svg)
+![ClipAtlas v1.2.0 搜索与命中解释](docs/screenshots/v1.2.0/search-evidence.webp)
 
 ClipAtlas 是一个 **Local-first AI 视频素材理解与智能剪辑工作台**。它不止给视频贴标签，也不止把文案交给模型生成一条“看起来像视频”的结果；它先把本地素材解析成可检索的多层语义资产，再让 AI 导演或已有文案与旁白分别驱动两条创作链路，最终生成**可替换、可裁切、可拆分、可继续编辑的剪辑草稿**。
 
@@ -13,6 +13,18 @@ ClipAtlas 是一个 **Local-first AI 视频素材理解与智能剪辑工作台*
 ---
 
 ## 中文
+
+## v1.2.0 更新与首次体验
+
+2026-10-26 更新，完整变化见 [中文更新日志](CHANGELOG.md)，测试记录见 [发布验收](docs/verification/v1.2.0-audit.md)。
+
+首次启动没有 Key 时会进入引导页：从百炼控制台创建 DashScope Key，填写与 Key 所属地域一致的服务地址，点击“验证 Key 是否可用”，成功后保存并重启。也可以直接导入三条内置原创图形素材，免 Key 体验人工标注搜索、关键词高亮和时间点预览；示例不是 AI 解析结果。
+
+新版本为 AI 导演补上阶段、已用时间、错误与重试提示；搜索解释命中来源；素材列表可展开 14 层状态，解析队列依据已完成任务估算剩余时间。无耗时样本时显示待估算，未启用或无结果的能力层会明确标记。
+
+**双语策略：**界面可切换中英文；解析语义统一保存中文，ASR / OCR 保留原文，不另存重复英文副本。配置支持跨语言的嵌入模型后可用中文或英文语义检索；本次已验证“雪山 / snow mountain”“机器人手 / robot hand”。免 Key 的本地标注模式仅按文字匹配，不提供跨语言向量能力。
+
+**升级：**先退出程序并备份原安装目录的 `data`，再覆盖安装到原目录；安装器保留已有数据。原素材库继续保存在本机，现有 J-Y 草稿与 OTIO 格式保持兼容。
 
 ## ClipAtlas 能做什么？
 
@@ -206,53 +218,71 @@ ClipAtlas 以本地素材目录和本地数据库为基础，减少对中心化�
 
 ## 软件截图
 
-以下为从实际运行的 ClipAtlas 界面截取的画面，覆盖素材管理、多模态解析、AI 辅助创作与粗剪工作流。
+以下图片均于 2026-10-26 从 v1.2.0 实际运行界面重新截取。电影片段为 Blender Foundation 的 *Sintel*（2010）与 *Tears of Steel*（2012），[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，用于功能验收；内置图形示例为原创。
 
-### 工作台与画面分析
+### 首次配置与免 Key 试用
 
-![ClipAtlas 工作台](docs/screenshots/dashboard.webp)
+![首次配置与免 Key 试用](docs/screenshots/v1.2.0/welcome.webp)
 
-主工作台与项目工作区。
+未填写任何真实 Key 的首次启动引导。
 
-![ClipAtlas 画面分析](docs/screenshots/analysis.webp)
+### 内置示例与关键词高亮
 
-查看视频画面分析结果。
+![内置示例与关键词高亮](docs/screenshots/v1.2.0/offline-samples.webp)
 
-![ClipAtlas 视觉索引](docs/screenshots/visual-index.webp)
+三条本地图形素材使用预置人工标注，无需云模型。
 
-视觉索引与素材检索相关界面。
+### 素材与 14 层解析状态
 
-### OCR 与语音识别
+![素材与 14 层解析状态](docs/screenshots/v1.2.0/library-progress.webp)
 
-![ClipAtlas OCR](docs/screenshots/ocr.webp)
+已解析三条真实视频；展开查看各能力层的完成、未启用及无结果状态。
 
-OCR 相关处理界面。
+### 搜索依据
 
-![ClipAtlas ASR](docs/screenshots/asr.webp)
+![搜索依据](docs/screenshots/v1.2.0/search-evidence.webp)
 
-语音识别（ASR）相关处理界面。
+查询 robot，显示命中来源和实际文字高亮。
 
-### AI 导演与文案/旁白
+![语音命中与关键词高亮](docs/screenshots/v1.2.0/search-speech.webp)
 
-![ClipAtlas AI Director](docs/screenshots/ai-director-en.webp)
+语音命中保留原始转录，关键词在对应证据中高亮。
 
-AI Director 页面，保留了其实际运行时的英文界面。
+### 跳转原视频时间点
 
-![ClipAtlas 文案与旁白](docs/screenshots/script-voiceover.webp)
+![跳转原视频时间点](docs/screenshots/v1.2.0/search-preview.webp)
 
-文案 / 旁白相关创作界面。
+从搜索结果直接播放对应的源视频片段。
 
-### 粗剪与 Hypit 工作流
+### AI 导演：素材与故事方向
 
-![ClipAtlas 粗剪工作区](docs/screenshots/roughcut.webp)
+![AI 导演：素材与故事方向](docs/screenshots/v1.2.0/ai-director.webp)
 
-粗剪相关工作区。
+真实模型生成的故事方向，保留素材证据不足的提示。
 
-![Hypit 工作流界面](docs/screenshots/hypit.webp)
+### AI 导演：节点与草稿入口
 
-Hypit 相关工作流界面。
+![AI 导演：节点与草稿入口](docs/screenshots/v1.2.0/ai-director-nodes.webp)
 
-工作流示意图另见 [workflow.svg](docs/screenshots/workflow.svg)。
+确认内容节点后选择声音来源，生成可编辑草稿。
+
+### 文案与旁白
+
+![文案与旁白](docs/screenshots/v1.2.0/script-voiceover.webp)
+
+文案和当前旁白入口，可独立导入文字与音轨生成粗剪。
+
+### 可编辑时间线
+
+![可编辑时间线](docs/screenshots/v1.2.0/editable-timeline.webp)
+
+真实导演草稿的画面、候选与时间线，支持替换和保存。
+
+### 局域网只读搜索
+
+![局域网只读搜索](docs/screenshots/v1.2.0/lan-search.webp)
+
+本机共享端与搜索端联通后的运行界面。
 
 ## 技术组成
 
@@ -279,7 +309,7 @@ cd frontend
 npm ci
 npm run build
 cd ..
-pip install -e ".[dev]"
+pip install -e ".[dev,video-embedding]"
 clipatlas
 ```
 
@@ -350,7 +380,7 @@ flowchart TB
     J --> S[Shared editable timeline]
     R --> S
     S --> T[Replace · trim · split · reorder]
-    T --> U[Jianying draft / OTIO]
+    T --> U[J-Y draft / OTIO]
     V[Reference video or creative brief] -.-> W[Independent open-source Hypit workflow]
 ```
 
@@ -372,63 +402,30 @@ These are capability layers, not a claim that every file must invoke 14 independ
 - **Multimodal search:** combine visual semantics, annotations, ASR transcripts and OCR text; return results tied to source-video timecodes.
 - **Human correction loop:** corrections to AI annotations can inform later searches.
 - **Same-semantic replacement:** find alternatives that preserve a beat's intent while considering subject, action, scene, duration and continuity.
-- **Editable rough cuts:** replace, trim, split and rearrange clips before exporting a Jianying draft or OpenTimelineIO timeline.
+- **Editable rough cuts:** replace, trim, split and rearrange clips before exporting a J-Y draft or OpenTimelineIO timeline.
 - **Local-first library:** keep media and the main catalog local, with optional read-only LAN search and preview.
 - **Independent Hypit integration:** use the open-source Hypit workflow for reference-driven video creation, reusable variants and editable, rerunnable compositions.
 
 ### Screenshots
 
-The images below are captures from the running ClipAtlas application, covering the workspace, multimodal analysis, AI-assisted creation and rough-cut workflow.
+All screenshots were captured from the running v1.2.0 app on 2026-10-26.
+Browse the [complete screenshot walkthrough above](#软件截图) for setup, samples, analysis, search, both creation workflows and LAN search.
+Movie excerpts: *Sintel* (2010) and *Tears of Steel* (2012), Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
-#### Workspace and visual analysis
+![AI Director — real project](docs/screenshots/v1.2.0/ai-director.webp)
 
-![ClipAtlas dashboard](docs/screenshots/dashboard.webp)
+![Editable director timeline](docs/screenshots/v1.2.0/editable-timeline.webp)
 
-Main workspace and project view.
+### v1.2.0
 
-![ClipAtlas visual analysis](docs/screenshots/analysis.webp)
-
-Video-frame analysis view.
-
-![ClipAtlas visual index](docs/screenshots/visual-index.webp)
-
-Visual indexing and media discovery interface.
-
-#### OCR and speech recognition
-
-![ClipAtlas OCR](docs/screenshots/ocr.webp)
-
-OCR-related processing interface.
-
-![ClipAtlas ASR](docs/screenshots/asr.webp)
-
-Automatic speech recognition interface.
-
-#### AI Director and script/voiceover
-
-![ClipAtlas AI Director](docs/screenshots/ai-director-en.webp)
-
-AI Director interface, shown in its original English UI.
-
-![ClipAtlas script and voiceover](docs/screenshots/script-voiceover.webp)
-
-Script and voiceover workflow interface.
-
-#### Rough cut and Hypit workflow
-
-![ClipAtlas rough-cut workspace](docs/screenshots/roughcut.webp)
-
-Rough-cut workspace.
-
-![Hypit workflow interface](docs/screenshots/hypit.webp)
-
-Hypit-related workflow interface.
-
-See also the [workflow diagram](docs/screenshots/workflow.svg).
+See the [Chinese changelog](CHANGELOG.md) and [verification notes](docs/verification/v1.2.0-audit.md).
+This release adds first-run key validation, offline sample exploration, search explanations, per-layer analysis status and director stages/retries.
+Semantic descriptions remain stored in Chinese; ASR/OCR preserve the original text. Cross-language retrieval depends on the configured embedding model; offline keyword search does not translate queries.
+To upgrade, close ClipAtlas, back up `data`, and install over the existing folder. Existing data is retained.
 
 ### Technology
 
-Python, FastAPI, React, SQLite, FFmpeg/ffprobe, configurable AI providers, OpenTimelineIO and a Jianying export backend (availability depends on installed dependencies and selected mode).
+Python, FastAPI, React, SQLite, FFmpeg/ffprobe, configurable AI providers, OpenTimelineIO and a J-Y export backend (availability depends on installed dependencies and selected mode).
 
 ### Run from source
 
@@ -439,7 +436,7 @@ cd frontend
 npm ci
 npm run build
 cd ..
-pip install -e ".[dev]"
+pip install -e ".[dev,video-embedding]"
 clipatlas
 ```
 
