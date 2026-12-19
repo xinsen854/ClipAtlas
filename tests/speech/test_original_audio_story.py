@@ -190,12 +190,9 @@ async def test_original_audio_maps_persisted_asr_and_preserves_visual_only_node(
         outline.nodes[1].id: [],
     }
     assert all(unit.text for unit in units)
-    assert audio.extract_calls == [(
-        tmp_path / "spoken.mp4",
-        Path(units[0].audio_uri.removeprefix("file:///")),
-        12_000,
-        14_500,
-    )]
+    unit_path = tmp_path / "narration" / str(project_id) / str(track.id) / "units" / "0000.wav"
+    assert units[0].audio_uri == unit_path.resolve().as_uri()
+    assert audio.extract_calls == [(tmp_path / "spoken.mp4", unit_path, 12_000, 14_500)]
     assert len(asr_store.list_asr_chunks(spoken_video.id)) == 1
 
 
