@@ -304,3 +304,35 @@ def test_phase4b_resolver_r5_accepts_same_video_from_both_deterministic_routes()
 
     assert response.status_code == 200
     assert response.json() == {"media_id": str(shared_id), "source_uri": "D:/media/candidate.mp4"}
+
+
+def test_local_rematch_is_scoped_and_lock_survives_reload():
+    client, plan, _ = make_client()
+    base = f"/api/v1/finecut/plans/{plan.id}"
+    doc = client.get(base + "/timeline").json()
+    clip = Clip(source_id="original", source_path="original.mp4", timeline_start_ms=0,
+                duration_ms=1000, source_in_ms=0, source_out_ms=1000, volume=0.6)
+    other = clip.model_copy(update={"id": uuid4(), "timeline_start_ms": 1000, "locked": True})
+    doc["tracks"][0]["clips"] = [c.model_dump(mode="json") for c in (clip, other)]
+    payload = {"document": doc, "target_ids": [str(clip.id)]}
+    result = client.post(base + "/rematch", json=payload)
+    assert result.status_code == 200
+    updated = result.json()
+    first, locked = updated["tracks"][0]["clips"]
+    assert first["source_path"] == "D:/media/candidate.mp4"
+    assert first["duration_ms"] == 1000 and first["volume"] == 0.6
+    assert first["review_reason"] == "rematched"
+    assert locked == doc["tracks"][0]["clips"][1]
+    assert client.get(base + "/timeline").json()["tracks"][0]["clips"] == []
+    assert client.put(base + "/timeline", json=updated).status_code == 200
+    assert client.get(base + "/timeline").json() == updated
+    assert client.post(base + "/rematch", json={**payload, "document": updated}).json() == updated
+    for target in [other.id, uuid4()]:
+        assert client.post(base + "/rematch", json={
+            **payload, "target_ids": [str(target)],
+        }).status_code == 400
+    other.locked = False
+    doc["tracks"][0]["clips"][1] = other.model_dump(mode="json")
+    payload["target_ids"].append(str(other.id))
+    changed = client.post(base + "/rematch", json=payload).json()["tracks"][0]["clips"]
+    assert changed[0] == first and changed[1]["source_path"] == "original.mp4"

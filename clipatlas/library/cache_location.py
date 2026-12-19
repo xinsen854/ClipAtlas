@@ -2,6 +2,7 @@
 
 import shutil
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
@@ -9,6 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
+from clipatlas.library.backups import finish_snapshot, snapshot
 from clipatlas.managed_files import remove_tree, validate_tree
 from clipatlas.settings.models import SettingsPatch
 from clipatlas.settings.store import SettingsStore
@@ -39,7 +41,7 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
         raise ValueError('新旧缓存目录不能互相包含，也不能包含数据库')
     if destination.exists() and any(destination.iterdir()):
         raise ValueError('请选择一个空目录，避免覆盖其他文件')
-    with sqlite3.connect(db_path) as c:
+    with closing(sqlite3.connect(db_path)) as c:
         if c.execute("SELECT 1 FROM library_items WHERE status IN ('PROBING','SCENE_DETECTION','FRAME_EXTRACTION') LIMIT 1").fetchone():
             raise ValueError('素材正在处理，请完成后再迁移缓存')
         sources = [Path(row[0]).resolve() for row in c.execute('SELECT source_path FROM library_items')]
@@ -53,9 +55,7 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
     stage = destination.parent/f'.clipatlas-cache-move-{token}'
     validate_tree(destination.parent, stage)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    backup = db_path.with_name(db_path.name+f'.bak-cache-move-{token}')
-    with sqlite3.connect(db_path) as src, sqlite3.connect(backup) as dst:
-        src.backup(dst)
+    backup = snapshot(db_path, "cache-move", token)
     old_setting = settings.read_persisted().library_cache_root
     moved = saved_setting = False
     files = 0
@@ -107,6 +107,8 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
         remove_tree(old_root, old_root)
     except (OSError, ValueError):
         warning = f'迁移成功，但旧目录部分文件被占用，请重启后检查：{old_root}'
+    backup, cleanup = finish_snapshot(db_path, backup, "cache-move")
+    warning = "；".join(filter(None, (warning, cleanup))) or None
     return CacheMoveResult(previous_path=str(old_root), path=str(destination),
                            files_moved=files, backup_path=str(backup),
                            restart_required=True, warning=warning)

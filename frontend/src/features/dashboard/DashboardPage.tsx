@@ -11,7 +11,7 @@ import { listProjectNarrations } from '../../api/speech'
 import { listProjectRulePacks } from '../../api/rules'
 import { ErrorBlock } from '../../components/ErrorBlock'
 import { LoadingBlock } from '../../components/LoadingBlock'
-import { PageHeader } from '../../components/PageHeader'
+import { FileTextOutlined, SearchOutlined, VideoCameraOutlined, ArrowRightOutlined } from '@ant-design/icons'
 import { ProjectDialog } from '../projects/ProjectDialog'
 import { DeleteProjectButton } from '../projects/DeleteProjectButton'
 import { useAppStore } from '../../stores/useAppStore'
@@ -143,12 +143,20 @@ export function DashboardPage() {
 
   return (
     <Flex vertical gap={20}>
-      <PageHeader
-        title="工作台"
-        description="这里不做复杂报表，只告诉你当前进度和最该继续的下一步。"
-      />
+      <NextStepCard step={nextStep} project={currentProject?.name} onContinue={continueNextStep} />
 
-      <NextStepCard step={nextStep} onContinue={continueNextStep} />
+      <div className="studio-shortcuts">
+        {[
+          { icon: <SearchOutlined />, title: '素材搜索', hint: '画面、台词与屏幕文字', path: '/search' },
+          { icon: <VideoCameraOutlined />, title: '自动编导', hint: '从已有素材构思故事', path: '/auto-director' },
+          { icon: <FileTextOutlined />, title: '文案与旁白', hint: '从文案开始匹配镜头', path: '/narration' },
+        ].map(item => <button key={item.path} onClick={() => void navigate(item.path)}>
+          {item.icon}<span>{item.title}<small>{item.hint}</small></span><ArrowRightOutlined />
+        </button>)}
+      </div>
+      <div className="studio-section"><h2>工作台</h2>
+        {activePlan ? <button onClick={() => void navigate('/rough-cut/' + activePlan.id)}>打开审片台 <ArrowRightOutlined /></button> : null}
+      </div>
 
       <Row gutter={[16, 16]}>
         <Col xs={24} md={12} xl={6}>
@@ -166,7 +174,7 @@ export function DashboardPage() {
         </Col>
 
         <Col xs={24} md={12} xl={6}>
-          <Card title="全局素材库" variant="borderless" style={{ height: '100%' }}>
+          <Card title={currentProject ? '项目素材' : '全局素材库'} variant="borderless" style={{ height: '100%' }}>
             <Space direction="vertical" size={8}>
               <Statistic title="素材总数" value={libraryItemCount} />
               <Space wrap>

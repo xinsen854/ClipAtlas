@@ -77,10 +77,6 @@ assets_dir = PROJECT_ROOT / "assets"
 if assets_dir.is_dir():
     datas.append((str(assets_dir), "assets"))
 
-hypit_provider = PROJECT_ROOT / "clipatlas" / "hypit" / "wavespeed_provider"
-if hypit_provider.is_dir():
-    datas.append((str(hypit_provider), "clipatlas/hypit/wavespeed_provider"))
-
 # Packages with dynamic imports that PyInstaller's default hooks miss.
 _hidden_packages = [
     "uvicorn",

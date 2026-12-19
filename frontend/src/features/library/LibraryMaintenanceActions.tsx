@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Modal, Space, Typography } from 'antd'
 
-import { getLibraryItems, pauseLibraryProcessing, reparseLibraryItem, resetLibraryAnalysis } from '../../api/library'
+import { getLibraryItems, getLibraryProcessingState, pauseLibraryProcessing, resumeLibraryProcessing, reparseLibraryItem, resetLibraryAnalysis } from '../../api/library'
 import { libraryStatusLabels, type LibraryItemStatus } from '../../utils/statusMaps'
 import { ErrorBlock } from '../../components/ErrorBlock'
 
@@ -16,7 +16,8 @@ const SCOPE_LABELS: Record<LibraryItemStatus, string> = {
   MISSING: '文件丢失项',
 }
 
-export function LibraryMaintenanceActions({ available, busy, onBusyChange, status }: {
+export function LibraryMaintenanceActions({ available, busy, onBusyChange, status, projectId }: {
+  projectId?: string | null
   available: boolean; busy: boolean; onBusyChange?: (busy: boolean) => void; status?: LibraryItemStatus
 }) {
   const client = useQueryClient()
@@ -26,6 +27,7 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
   const [resetting, setResetting] = useState(false)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState<unknown>(null)
+  const [backup, setBackup] = useState('')
   const [notice, setNotice] = useState('')
   useEffect(() => () => { cancel.current = true }, [])
   useEffect(() => { onBusyChange?.(running || resetting) }, [running, resetting, onBusyChange])
@@ -34,11 +36,13 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
 
   async function reset() {
     setConfirm(null)
+    setBackup('')
     setResetting(true)
     setError(null)
     setNotice('')
     try {
       const result = await resetLibraryAnalysis()
+      setBackup(result.backup_path)
       await client.invalidateQueries()
       setNotice(result.warning ?? `已清空 ${result.items_reset} 个素材的解析结果与缓存，素材目录和原文件保留。点击“继续未完成”可开始解析。`)
     } catch (caught) { setError(caught) }
@@ -47,6 +51,7 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
 
   async function reparseScope() {
     setConfirm(null)
+    setBackup('')
     setRunning(true)
     setError(null)
     setNotice('')
@@ -54,14 +59,22 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
     cancel.current = false
     let done = 0
     let failed = 0
+    let restore = false
     try {
-      client.setQueryData(['library', 'processing'], await pauseLibraryProcessing())
+      const previous = await getLibraryProcessingState()
+      if (cancel.current) return
+      if (!previous.paused && previous.available) {
+        const paused = await pauseLibraryProcessing()
+        restore = true
+        client.setQueryData(['library', 'processing'], paused)
+      }
       const items: Awaited<ReturnType<typeof getLibraryItems>> = []
       for (let offset = 0; !cancel.current; offset += 500) {
-        const page = await getLibraryItems({ status, limit: 500, offset })
+        const page = await getLibraryItems({ status, projectId, limit: 500, offset })
         items.push(...page)
         if (page.length < 500) break
       }
+      if (cancel.current) return
       if (items.length === 0) {
         setNotice(`当前${scopeLabel}没有素材需要重新解析。`)
         return
@@ -85,7 +98,18 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
       }
       setNotice(`${cancel.current ? '已停止' : `${scopeLabel}重新解析结束`}：已处理 ${done} 个，失败 ${failed} 个，跳过丢失素材 ${items.length - candidates.length} 个。`)
     } catch (caught) { setError(caught) }
-    finally { setRunning(false); setProgress('') }
+    finally {
+      if (restore) {
+        try {
+          client.setQueryData(['library', 'processing'], await resumeLibraryProcessing())
+        } catch (caught) {
+          setError((previous: unknown) => previous ?? caught)
+          setNotice((text) => text + ' 后台解析未恢复，请手动继续。')
+        }
+      }
+      setRunning(false)
+      setProgress('')
+    }
   }
 
   return (
@@ -104,6 +128,7 @@ export function LibraryMaintenanceActions({ available, busy, onBusyChange, statu
       </Space>
       {running ? <Alert type="info" showIcon message={`正在逐个重新解析${scopeLabel}素材，请保持本页打开。后台自动解析已暂停。`} /> : null}
       {notice ? <Alert type="info" showIcon message={notice} /> : null}
+      {backup ? <Typography.Text copyable={{ text: backup }}>数据库备份：{backup}</Typography.Text> : null}
       {error ? <ErrorBlock error={error} title="素材库操作未完成" /> : null}
       <Modal open={confirm !== null} title={confirm === 'reset' ? '确认清空全局解析结果与缓存？' : `确认重新解析${scopeLabel}？`}
         okText={confirm === 'reset' ? '确认清空' : (status ? `开始重新解析${scopeLabel}` : '开始全部重新解析')} cancelText="取消"

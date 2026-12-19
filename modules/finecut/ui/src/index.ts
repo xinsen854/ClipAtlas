@@ -44,27 +44,54 @@ const SNAP_THRESHOLD_PX = 8
 const TIMELINE_SCROLL_MARGIN_PX = 24
 
 const STYLE = `
-.finecut-root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#1f2329;background:#f5f6f8;min-height:100%;padding:16px;box-sizing:border-box}
+.finecut-root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#1f2329;background:#f6f7f5;min-height:100%;padding:16px;box-sizing:border-box}
 .finecut-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 14px}.finecut-title{font-size:20px;font-weight:700;margin:0}.finecut-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .finecut-action{border:1px solid #d0d5dd;background:#fff;border-radius:7px;padding:6px 10px;cursor:pointer}.finecut-action:disabled{cursor:not-allowed;opacity:.5}.finecut-notice{font-size:12px;color:#667085}
 .finecut-grid{display:grid;grid-template-columns:minmax(260px,32%) 1fr;gap:12px}.finecut-panel{background:#fff;border:1px solid #e7e9ee;border-radius:10px;padding:12px;box-sizing:border-box}.finecut-candidates{max-height:430px;overflow:auto}
 .finecut-section{margin:0 0 12px}.finecut-section h3{font-size:14px;margin:0 0 7px}.finecut-card{border:1px solid #e4e7ec;border-radius:8px;padding:9px;margin:0 0 7px;background:#fff}
-.finecut-card strong{display:block;margin-bottom:5px}.finecut-meta{font-size:12px;color:#667085;line-height:1.6;word-break:break-all}.finecut-empty{font-size:12px;color:#98a2b3;padding:6px 0}.finecut-replace{margin-top:7px;border:1px solid #1677ff;background:#1677ff;color:#fff;border-radius:6px;padding:5px 8px;cursor:pointer}.finecut-replace:disabled{border-color:#d0d5dd;background:#f2f4f7;color:#98a2b3;cursor:not-allowed}
-.finecut-preview{min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#111827;color:#f9fafb;border-radius:8px;text-align:center;padding:20px;box-sizing:border-box;gap:8px;overflow:hidden}
+.finecut-card strong{display:block;margin-bottom:5px}.finecut-meta{font-size:12px;color:#667085;line-height:1.6;word-break:break-all}.finecut-empty{font-size:12px;color:#98a2b3;padding:6px 0}.finecut-replace{margin-top:7px;border:1px solid #367968;background:#367968;color:#fff;border-radius:6px;padding:5px 8px;cursor:pointer}.finecut-replace:disabled{border-color:#d0d5dd;background:#f2f4f7;color:#98a2b3;cursor:not-allowed}
+.finecut-preview{min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#142327;color:#f9fafb;border-radius:8px;text-align:center;padding:20px;box-sizing:border-box;gap:8px;overflow:hidden}
 .finecut-preview small{color:#9ca3af}.finecut-preview-video{display:block;width:100%;max-height:260px;background:#000;border-radius:6px;transform-origin:center center}.finecut-preview-controls{display:flex;gap:8px;justify-content:center}.finecut-preview-controls .finecut-action{min-width:72px}.finecut-seek{width:100%;margin-top:12px}.finecut-timeline{grid-column:1 / -1;display:flex;flex-direction:column;gap:8px}
 .finecut-effects{grid-column:1 / -1}.finecut-effects-grid{display:grid;grid-template-columns:repeat(6,minmax(100px,1fr));gap:8px;align-items:end}.finecut-effects-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#667085}.finecut-effects-input{width:100%;border:1px solid #d0d5dd;border-radius:6px;padding:6px 7px;box-sizing:border-box}.finecut-effects-actions{display:flex;justify-content:flex-end;margin-top:10px}
 .finecut-timeline-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.finecut-zoom{display:flex;align-items:center;gap:6px}.finecut-zoom-value{font-size:12px;color:#667085;min-width:74px;text-align:center}
 .finecut-timeline-layout{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:start}.finecut-track-labels{display:grid;grid-template-rows:28px 52px 48px 40px;gap:6px}.finecut-track-label{font-weight:700;font-size:13px;display:flex;align-items:center}.finecut-track-label-spacer{height:28px}.finecut-timeline-scroll{overflow-x:auto;overflow-y:hidden;border:1px solid #e4e7ec;border-radius:8px;background:#fcfcfd}
 .finecut-timeline-surface{position:relative;min-height:186px;cursor:crosshair}.finecut-ruler{position:relative;height:28px;border-bottom:1px solid #e4e7ec;background:#f9fafb}.finecut-ruler-tick{position:absolute;top:0;height:100%;border-left:1px solid #d0d5dd;font-size:10px;color:#667085;padding:5px 0 0 4px;box-sizing:border-box;white-space:nowrap}
 .finecut-track{position:relative;border-bottom:1px solid #eef0f3}.finecut-track:last-of-type{border-bottom:0}.finecut-track-v1{height:52px}.finecut-track-t1{height:48px}.finecut-track-a1{height:40px}.finecut-track-body{position:absolute;inset:0}
-.finecut-clip,.finecut-segment{position:absolute;top:4px;bottom:4px;border:1px solid #d0d5dd;background:#f9fafb;border-radius:7px;padding:5px 7px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;box-sizing:border-box}.finecut-selected{border-color:#1677ff;background:#e6f4ff;box-shadow:inset 0 0 0 1px #1677ff}
+.finecut-clip,.finecut-segment{position:absolute;top:4px;bottom:4px;border:1px solid #d0d5dd;background:#f9fafb;border-radius:7px;padding:5px 7px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;box-sizing:border-box}.finecut-selected{border-color:#367968;background:#e1f2ea;box-shadow:inset 0 0 0 1px #367968}
 .finecut-clip{isolation:isolate}.finecut-clip-thumbnail{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.28;pointer-events:none;z-index:-1}.finecut-clip-content{position:relative;z-index:1;display:flex;align-items:center;gap:6px;min-width:0;height:100%}.finecut-clip-label{font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:42%}.finecut-clip-source{font-size:10px;color:#475467;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.finecut-clip-marker{font-size:9px;font-weight:700;border:1px solid #98a2b3;border-radius:4px;padding:1px 3px;background:rgba(255,255,255,.85);white-space:nowrap}.finecut-clip-missing{font-size:10px;font-weight:700;color:#b42318;background:rgba(255,255,255,.88);border-radius:4px;padding:1px 3px;white-space:nowrap}
-.finecut-trim-handle{position:absolute;top:4px;bottom:4px;width:10px;transform:translateX(-5px);z-index:7;border:0;border-radius:3px;background:#1677ff;opacity:.85;padding:0;cursor:ew-resize}.finecut-trim-handle:disabled{opacity:.35;cursor:not-allowed}
-.finecut-visual-actions{position:absolute;top:13px;z-index:7;display:flex;gap:3px;transform:translateX(-100%)}.finecut-visual-action{border:1px solid #1677ff;background:#fff;color:#1677ff;border-radius:4px;padding:2px 5px;font-size:11px;line-height:16px;cursor:pointer}.finecut-visual-action:disabled{opacity:.45;cursor:not-allowed}
+.finecut-trim-handle{position:absolute;top:4px;bottom:4px;width:10px;transform:translateX(-5px);z-index:7;border:0;border-radius:3px;background:#367968;opacity:.85;padding:0;cursor:ew-resize}.finecut-trim-handle:disabled{opacity:.35;cursor:not-allowed}
+.finecut-visual-actions{position:absolute;top:13px;z-index:7;display:flex;gap:3px;transform:translateX(-100%)}.finecut-visual-action{border:1px solid #367968;background:#fff;color:#367968;border-radius:4px;padding:2px 5px;font-size:11px;line-height:16px;cursor:pointer}.finecut-visual-action:disabled{opacity:.45;cursor:not-allowed}
 .finecut-audio{position:absolute;top:4px;bottom:4px;border:1px solid #d0d5dd;background:#f2f4f7;border-radius:7px;padding:5px 8px;font-size:12px;color:#475467;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;box-sizing:border-box}
 .finecut-playhead{position:absolute;top:0;bottom:0;width:2px;background:#f04438;z-index:8;cursor:ew-resize;transform:translateX(-1px)}.finecut-playhead::before{content:"";position:absolute;top:0;left:-4px;width:10px;height:10px;background:#f04438;border-radius:2px}.finecut-playhead-hit{position:absolute;top:0;bottom:0;left:-7px;width:16px}
 .finecut-edit-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:8px 0 2px 130px}.finecut-edit-input{width:90px;border:1px solid #d0d5dd;border-radius:6px;padding:5px 7px}.finecut-edit-label{font-size:12px;color:#667085}
 .finecut-fallback summary{cursor:pointer;font-weight:700;font-size:14px;margin-bottom:7px}.finecut-status{padding:24px;text-align:center;color:#667085}.finecut-error{color:#b42318}
+ .finecut-root{padding:0;color:#243e3b;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+.finecut-root button{font-family:inherit;font-size:13px}.finecut-root h2{display:flex;align-items:center;justify-content:space-between;font-size:15px;margin:0 0 12px}.finecut-root h2 small,.review-tools small{color:#6a817b;font-size:12px;font-weight:400}
+.finecut-grid{grid-template-columns:minmax(209px,22%) minmax(0,1fr) minmax(230px,27%);gap:14px}
+.finecut-panel{min-width:0;border-radius:14px;padding:15px;border-color:#e0e8e3}.finecut-actions{justify-content:flex-end}.finecut-title{white-space:nowrap}.finecut-notice{max-width:40vw;overflow-wrap:anywhere}
+.finecut-action{padding:7px 11px;border-color:#d9e4df;color:#31594f}
+.finecut-action:not(:disabled):hover,.review-row:hover{background:#ecf6f1}
+.finecut-action[data-export-jianying],.finecut-action.review-lock,.finecut-action[aria-pressed=true]{background:#e0f1e8;border-color:#c6e4d6;color:#1c6354;font-weight:600}
+.review-rail,.finecut-candidates{max-height:465px;scrollbar-width:thin}.review-rail{display:flex;flex-direction:column;gap:10px}
+.review-rail h2,.review-tools h2{margin:0 auto 0 0}.review-rail h2{width:100%}
+.review-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.review-tools [aria-pressed]{width:100%}
+.review-bottom .finecut-action{flex:auto;padding-inline:5px;font-size:12px;white-space:nowrap}
+.review-list{position:relative;flex:1;min-height:80px;overflow:auto;scrollbar-width:thin}
+.review-row{display:block;width:100%;text-align:left;cursor:pointer;padding:11px 9px;background:white;border:1px solid transparent;border-radius:9px;color:#253f3c}
+.review-row[aria-pressed=true]{background:#f2f8f5;border-color:#94bdaa}
+.review-row small{display:flex;gap:4px;justify-content:space-between;color:#71827d;font-size:11px;font-variant-numeric:tabular-nums}
+.review-row>span{margin-top:5px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.review-warn{color:#9c641d}.review-locked{color:#217658}.review-preview{display:flex;flex-direction:column;gap:9px}
+.finecut-preview{flex:1;min-height:252px;padding:10px}.finecut-seek{accent-color:#397962}
+.finecut-clip[data-locked]{box-shadow:inset 0 3px #bd904b}.finecut-clip[data-locked].finecut-selected{outline:2px solid #367968;outline-offset:-2px}
+.finecut-card{padding:8px;overflow-wrap:anywhere}.finecut-card strong{margin:7px 0;font-size:13px}
+.finecut-details summary{cursor:pointer;color:#617972;font-size:12px}.finecut-replace{width:100%}
+.finecut-still{display:grid;place-items:center;aspect-ratio:2/1;background:#edf2ef;border-radius:6px;overflow:hidden;color:#627471;font-size:12px}
+.finecut-still img{display:block;width:100%;height:100%;object-fit:cover;min-height:0}
+.finecut-section:has(>.finecut-empty):not(details){display:none}
+.finecut-candidates:not(:has(.finecut-card)):not(:has(>.finecut-empty))::after{content:'暂无可用候选';font-size:12px;color:#627471}
+.finecut-header{flex-wrap:wrap}
+@media(max-width:1160px){.finecut-panel{padding:11px}.finecut-grid{grid-template-columns:192px minmax(0,1fr) 205px;gap:9px}.finecut-root button{font-size:12px}.finecut-action{padding:6px 8px}.finecut-effects-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:900px){.finecut-grid{grid-template-columns:1fr}.finecut-timeline,.finecut-effects{grid-column:1}.finecut-header{align-items:flex-start;flex-direction:column}.finecut-edit-controls{padding-left:0}.finecut-timeline-layout{grid-template-columns:86px minmax(0,1fr)}.finecut-effects-grid{grid-template-columns:repeat(2,minmax(120px,1fr))}}
 `
 
@@ -252,7 +279,11 @@ function presentationMarker(
   candidates: CandidateList | null,
 ): PresentationMarker | null {
   if (!media) return null
-  if (clip.source_id !== media.media_id) return 'Fallback/Source'
+  // Rough cuts refer to segment IDs, not media IDs. The difference is not a fallback.
+  if (clip.review_reason === 'source') return 'Fallback/Source'
+  if (clip.review_reason === 'reuse') return 'Fallback/Reuse'
+  if (clip.review_reason === 'generic') return 'Generic'
+  if (clip.review_reason === 'related') return 'B'
   const segment = segmentAtClipStart(narration, clip)
   if (!segment || candidates?.context_id !== segment.id) return null
   const levels = new Set<PresentationMarker>()
@@ -299,21 +330,36 @@ function candidateCard(
 ): HTMLElement {
   const card = el('article', 'finecut-card')
   card.dataset.candidateId = item.candidate_id ?? item.requirement_id
-  card.append(el('strong', undefined, item.source_quote || item.media_id))
-  appendMeta(card, '等级', markerLabel(item.display_level))
-  appendMeta(card, '文案重要度', item.importance)
-  appendMeta(card, '素材', item.media_id)
-  appendMeta(card, '源区间', `${formatMs(item.source_in_ms)} – ${formatMs(item.source_out_ms)}`)
+  const media = mediaById[item.media_id]
+  const still = el('div', 'finecut-still')
+  if (media) {
+    const image = el('img')
+    image.loading = 'lazy'
+    image.alt = ''
+    const midpoint = item.source_in_ms + Math.floor(Math.min(
+      selectedClip?.duration_ms ?? Infinity, item.source_out_ms - item.source_in_ms,
+    ) / 2)
+    image.src = '/api/v1/videos/' + encodeURIComponent(item.media_id) + '/index-thumbnail?timestamp_ms=' + midpoint
+    image.addEventListener('error', () => { still.textContent = '暂无缩略图' })
+    still.append(image)
+  } else still.textContent = '素材不可用'
+  card.append(still, el('strong', undefined, item.source_quote || media?.source_uri.split(/[\\/]/).pop() || item.media_id))
+  const details = el('details', 'finecut-details')
+  details.append(el('summary', undefined, '匹配详情'))
+  appendMeta(details, '等级', markerLabel(item.display_level))
+  appendMeta(details, '文案重要度', item.importance)
+  appendMeta(details, '素材', item.media_id)
+  appendMeta(details, '源区间', `${formatMs(item.source_in_ms)} – ${formatMs(item.source_out_ms)}`)
   if (item.anchor_in_ms != null && item.anchor_out_ms != null) {
-    appendMeta(card, '参考区间', `${formatMs(item.anchor_in_ms)} – ${formatMs(item.anchor_out_ms)}`)
+    appendMeta(details, '参考区间', `${formatMs(item.anchor_in_ms)} – ${formatMs(item.anchor_out_ms)}`)
   }
-  appendMeta(card, '连续性', item.continuity_status)
-  appendMeta(card, '画面族', item.visual_family)
-  appendMeta(card, '呈现', item.presentation_type)
-  appendMeta(card, '向量分', item.vector_score.toFixed(3))
+  appendMeta(details, '连续性', item.continuity_status)
+  appendMeta(details, '画面族', item.visual_family)
+  appendMeta(details, '呈现', item.presentation_type)
+  appendMeta(details, '向量分', item.vector_score.toFixed(3))
 
+  card.append(details)
   const hasMediaKey = Object.prototype.hasOwnProperty.call(mediaById, item.media_id)
-  const media = hasMediaKey ? mediaById[item.media_id] : null
   const tooShort = selectedClip != null && !candidateFitsClip(item, selectedClip)
   const unavailable = hasMediaKey && media === null
   if (tooShort) appendMeta(card, '状态', '时长不足')
@@ -385,12 +431,17 @@ function renderWorkspace(
     editBusy: boolean
     saving: boolean
     exporting: boolean
+    pendingOnly: boolean
+    dirty: boolean
     pastCount: number
     futureCount: number
     notice: string | null
     error: string | null
   },
   handlers: {
+    toggleFilter: () => void
+    toggleLock: (clip: TimelineClip) => void
+    rematch: (ids: string[]) => void
     selectSegment: (segment: NarrationSegmentReference) => void
     selectClip: (clip: TimelineClip) => void
     seek: (value: number) => void
@@ -449,6 +500,7 @@ function renderWorkspace(
   exportJianying.dataset.exportJianying = 'true'
   exportJianying.disabled = state.timeline == null || state.editBusy || state.saving || state.exporting
   exportJianying.addEventListener('click', handlers.exportJianying)
+  if (state.dirty) actions.append(el('small', 'review-warn', '有未保存的修改'))
   actions.append(undo, redo, save, exportJianying)
   if (state.notice) actions.append(el('span', 'finecut-notice', state.notice))
   header.append(actions)
@@ -468,6 +520,60 @@ function renderWorkspace(
   }
 
   const selectedClip = findSelectedClip(state.timeline, state.selectedClipId)
+  const blocked = state.editBusy || state.saving || Boolean(selectedClip?.locked)
+  const clips = state.timeline.tracks.find(track => track.kind === 'video')?.clips ?? []
+  const review = el('aside', 'finecut-panel review-rail')
+  const rows = clips.map((clip, index) => {
+    const missing = state.mediaResolutionBySource.get(clip.source_id) === null
+    const reasons = { source: '原素材兜底', reuse: '复用镜头', generic: '通用画面', related: '弱匹配', rematched: '已重配' }
+    const reason = missing ? '缺少素材' : clip.review_reason ? reasons[clip.review_reason] : ''
+    return { clip, index, reason }
+  })
+  const pending = rows.filter(row => row.reason && !row.clip.locked)
+  const title = el('h2', undefined, '镜头审片')
+  const count = el('small', undefined, String(clips.filter(c => c.locked).length) + ' / ' + clips.length + ' 已锁定')
+  title.append(count)
+  review.append(title)
+  const filters = el('div', 'review-tools')
+  const filter = el('button', 'finecut-action', '只看待确认 · ' + pending.length)
+  filter.setAttribute('aria-pressed', String(state.pendingOnly))
+  filter.disabled = state.editBusy || state.saving
+  const currentIndex = clips.findIndex(clip => clip.id === state.selectedClipId)
+  const next = pending.find(row => row.index > currentIndex) ?? pending[0]
+  filter.onclick = () => {
+    handlers.toggleFilter()
+    if (!state.pendingOnly && next && !pending.some(row => row.index === currentIndex)) {
+      handlers.selectClip(next.clip)
+    }
+  }
+  filters.append(filter)
+  review.append(filters)
+  const list = el('div', 'review-list')
+  for (const { clip, index, reason } of state.pendingOnly ? pending : rows) {
+    const line = el('button', 'review-row')
+    line.dataset.reviewId = clip.id
+    line.setAttribute('aria-pressed', String(clip.id === state.selectedClipId))
+    const segment = segmentAtClipStart(state.narration, clip)
+    const status = clip.locked ? '已锁定' : reason || '未标记'
+    const meta = el('small', undefined, String(index + 1).padStart(2, '0') + '　' + formatMs(clip.timeline_start_ms))
+    meta.append(el('span', clip.locked ? 'review-locked' : reason ? 'review-warn' : '', status))
+    line.append(meta, el('span', undefined, segment?.text || sourceDisplayName(clip, undefined)))
+    line.onclick = () => handlers.selectClip(clip)
+    list.append(line)
+  }
+  if (!list.childElementCount) list.append(el('div', 'finecut-empty', state.pendingOnly ? '暂无待确认镜头' : '暂无视频镜头'))
+  review.append(list)
+  const batch = el('button', 'finecut-action', '重配待确认镜头')
+  batch.disabled = !pending.length || state.editBusy || state.saving
+  batch.title = '从已有候选中选择不重复的画面，不改变时长。没有合适候选时保留原画面。'
+  batch.onclick = () => handlers.rematch(pending.map(row => row.clip.id))
+  const advance = el('button', 'finecut-action', '下一待审')
+  advance.dataset.nextPending = 'true'
+  advance.disabled = !next || next.index === currentIndex || state.editBusy || state.saving
+  advance.onclick = () => { if (next) handlers.selectClip(next.clip) }
+  const tools = el('div', 'review-tools review-bottom')
+  tools.append(advance, batch)
+  review.append(tools)
   const activePreviewClip = findActiveVideoClip(state.timeline, state.playheadMs)
   const candidateHandlers = {
     replaceCandidate: handlers.replaceCandidate,
@@ -489,7 +595,7 @@ function renderWorkspace(
         visible,
         selectedClip,
         state.mediaById,
-        state.editBusy,
+        blocked,
         candidateHandlers,
       ),
     ))
@@ -502,13 +608,32 @@ function renderWorkspace(
     )
     if (!fallbackItems.length) fallback.append(el('div', 'finecut-empty', '暂无兜底素材'))
     fallbackItems.forEach((item) => fallback.append(
-      candidateCard(item, selectedClip, state.mediaById, state.editBusy, candidateHandlers),
+      candidateCard(item, selectedClip, state.mediaById, blocked, candidateHandlers),
     ))
     candidatesPanel.append(fallback)
   }
 
   const previewPanel = el('section', 'finecut-panel')
-  previewPanel.append(el('h2', undefined, '预览'))
+  previewPanel.classList.add('review-preview')
+  const previewHead = el('div', 'review-tools')
+  previewHead.append(el('h2', undefined, '预览'))
+  if (selectedClip) {
+    const match = el('button', 'finecut-action', '重配本镜')
+    match.disabled = blocked
+    match.onclick = () => handlers.rematch([selectedClip.id])
+    const lock = el('button', 'finecut-action review-lock', selectedClip.locked ? '解除锁定' : '确认并锁定')
+    lock.disabled = state.editBusy || state.saving
+    lock.onclick = () => {
+      handlers.toggleLock(selectedClip)
+      if (state.pendingOnly && !selectedClip.locked && next && next.clip.id !== selectedClip.id) {
+        handlers.selectClip(next.clip)
+      }
+    }
+    previewHead.append(match, lock)
+  } else {
+    previewHead.append(el('small', undefined, '选择左侧镜头开始审片'))
+  }
+  previewPanel.append(previewHead)
   const preview = el('div', 'finecut-preview')
   const previewPosition = el('div', undefined, `预览位置 ${formatMs(state.playheadMs)}`)
   previewPosition.dataset.previewPosition = 'true'
@@ -600,7 +725,7 @@ function renderWorkspace(
       if (options.max != null) input.max = String(options.max)
       if (options.step != null) input.step = String(options.step)
       input.setAttribute('aria-label', ariaLabel)
-      input.disabled = state.editBusy
+      input.disabled = blocked
       field.append(input)
       controls.append(field)
       return input
@@ -625,7 +750,7 @@ function renderWorkspace(
     const apply = el('button', 'finecut-action', state.editBusy ? '应用中…' : '应用效果')
     apply.type = 'button'
     apply.dataset.applyEffects = 'true'
-    apply.disabled = state.editBusy
+    apply.disabled = blocked
     apply.addEventListener('click', () => {
       const opacity = Number(opacityInput.value)
       const volume = Number(volumeInput.value)
@@ -751,6 +876,7 @@ function renderWorkspace(
       button.type = 'button'
       button.dataset.clipId = clip.id
       button.dataset.timelineItem = 'clip'
+      if (clip.locked) button.dataset.locked = 'true'
       button.title = clip.source_path
       button.style.left = `${timeToPx(clip.timeline_start_ms, state.pixelsPerSecond)}px`
       button.style.width = `${timeToPx(clip.duration_ms, state.pixelsPerSecond)}px`
@@ -828,13 +954,13 @@ function renderWorkspace(
         handle.dataset.timelineItem = 'trim-handle'
         handle.setAttribute('aria-label', edge === 'left' ? '左裁手柄' : '右裁手柄')
         handle.style.left = `${timeToPx(timelineMs, state.pixelsPerSecond)}px`
-        handle.disabled = state.editBusy
+        handle.disabled = blocked
         handle.addEventListener('click', (event) => {
           event.preventDefault()
           event.stopPropagation()
         })
         handle.addEventListener('pointerdown', (event) => {
-          if (state.editBusy) return
+          if (blocked) return
           event.preventDefault()
           event.stopPropagation()
           const startX = event.clientX
@@ -886,7 +1012,7 @@ function renderWorkspace(
       visualSplit.type = 'button'
       visualSplit.dataset.visualSplit = 'true'
       visualSplit.setAttribute('aria-label', '视觉时间线拆分')
-      visualSplit.disabled = state.editBusy
+      visualSplit.disabled = blocked
         || !(clip.timeline_start_ms < state.playheadMs
           && state.playheadMs < clip.timeline_start_ms + clip.duration_ms)
       visualSplit.addEventListener('click', (event) => {
@@ -899,7 +1025,7 @@ function renderWorkspace(
       visualDelete.type = 'button'
       visualDelete.dataset.visualDelete = 'true'
       visualDelete.setAttribute('aria-label', '视觉时间线删除')
-      visualDelete.disabled = state.editBusy
+      visualDelete.disabled = blocked
       visualDelete.addEventListener('click', (event) => {
         event.preventDefault()
         event.stopPropagation()
@@ -994,11 +1120,11 @@ function renderWorkspace(
 
   const leftTrim = el('button', 'finecut-action', '左裁')
   leftTrim.type = 'button'
-  leftTrim.disabled = selectedClip == null || state.editBusy
+  leftTrim.disabled = selectedClip == null || blocked
   leftTrim.addEventListener('click', () => handlers.trimClip('left', Number(trimInput.value)))
   const rightTrim = el('button', 'finecut-action', '右裁')
   rightTrim.type = 'button'
-  rightTrim.disabled = selectedClip == null || state.editBusy
+  rightTrim.disabled = selectedClip == null || blocked
   rightTrim.addEventListener('click', () => handlers.trimClip('right', Number(trimInput.value)))
 
   const split = el('button', 'finecut-action', '在播放头拆分')
@@ -1007,18 +1133,18 @@ function renderWorkspace(
   const splitAllowed = selectedClip != null
     && selectedClip.timeline_start_ms < state.playheadMs
     && state.playheadMs < selectedClip.timeline_start_ms + selectedClip.duration_ms
-  split.disabled = !splitAllowed || state.editBusy
+  split.disabled = !splitAllowed || blocked
   split.addEventListener('click', handlers.splitClip)
 
   const remove = el('button', 'finecut-action', '删除镜头')
   remove.type = 'button'
   remove.dataset.deleteSelected = 'true'
-  remove.disabled = selectedClip == null || state.editBusy
+  remove.disabled = selectedClip == null || blocked
   remove.addEventListener('click', handlers.deleteClip)
   editControls.append(leftTrim, rightTrim, split, remove)
   timelinePanel.append(editControls)
 
-  grid.append(candidatesPanel, previewPanel, effectsPanel, timelinePanel)
+  grid.append(review, previewPanel, candidatesPanel, timelinePanel, effectsPanel)
   root.append(grid)
 }
 
@@ -1026,6 +1152,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
   let destroyed = false
   let draggedCandidate: CandidateItem | null = null
   let previewRequestSerial = 0
+  let savedTimeline: TimelineDocument | null = null
   const mediaResolutionCache = new Map<string, MediaReference | null>()
   const mediaResolutionInFlight = new Map<string, Promise<MediaReference | null>>()
   const thumbnailFailures = new Set<string>()
@@ -1049,6 +1176,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     editBusy: false,
     saving: false,
     exporting: false,
+    pendingOnly: false,
     past: [] as TimelineDocument[],
     future: [] as TimelineDocument[],
     notice: null as string | null,
@@ -1114,7 +1242,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
       && state.playheadMs < selectedClip.timeline_start_ms + selectedClip.duration_ms
     root.querySelectorAll<HTMLButtonElement>('[data-split-at-playhead], [data-visual-split]')
       .forEach((splitButton) => {
-        splitButton.disabled = !allowed || state.editBusy
+        splitButton.disabled = !allowed || state.editBusy || state.saving || Boolean(selectedClip?.locked)
       })
     ensureTimelineMsVisible(state.playheadMs)
   }
@@ -1130,7 +1258,12 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
 
   const render = () => {
     if (destroyed) return
+    const oldList = root.querySelector('.review-list')
+    const oldTop = oldList?.scrollTop ?? 0
+    const oldSelected = oldList?.querySelector<HTMLElement>('[aria-pressed=true]')?.dataset.reviewId
     renderWorkspace(root, {
+      pendingOnly: state.pendingOnly,
+      dirty: state.timeline !== savedTimeline,
       timeline: state.timeline,
       narration: state.narration,
       candidates: state.candidates,
@@ -1155,7 +1288,22 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
       notice: state.notice,
       error: state.error,
     }, {
+      toggleFilter: () => { state.pendingOnly = !state.pendingOnly; render() },
+      toggleLock: (clip) => {
+        if (!state.timeline || state.editBusy || state.saving) return
+        const next = structuredClone(state.timeline)
+        const target = findSelectedClip(next, clip.id)
+        if (!target) return
+        target.locked = !target.locked
+        state.past.push(state.timeline)
+        state.timeline = next
+        state.future = []
+        state.notice = target.locked ? '已锁定，保存后生效' : '已解锁，保存后生效'
+        render()
+      },
+      rematch: ids => { void rematch(ids) },
       selectSegment: (segment) => {
+        state.selectedClipId = findActiveVideoClip(state.timeline, segment.start_ms)?.id ?? null
         state.selectedContextId = segment.id
         state.playheadMs = segment.start_ms
         state.candidates = null
@@ -1328,6 +1476,14 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         render()
       },
     })
+    const list = root.querySelector<HTMLElement>('.review-list')
+    if (list) {
+      list.scrollTop = oldTop
+      const active = list.querySelector<HTMLElement>('[aria-pressed=true]')
+      if (active && active.dataset.reviewId !== oldSelected) {
+        list.scrollTop = Math.max(0, active.offsetTop - list.clientHeight / 2)
+      }
+    }
   }
 
   const refreshPresentationMedia = async () => {
@@ -1448,11 +1604,46 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     syncPlayheadDom()
   }
 
+  const rematch = async (ids: string[]) => {
+    const timeline = state.timeline
+    if (!timeline || state.editBusy || state.saving || !ids.length) return
+    state.editBusy = true
+    state.notice = '正在重配镜头…'
+    render()
+    try {
+      const next = await requestJson<TimelineDocument>(
+        '/api/v1/finecut/plans/' + encodeURIComponent(options.planId) + '/rematch',
+        { method: 'POST', body: JSON.stringify({ document: timeline, target_ids: ids }) },
+      )
+      if (destroyed) return
+      const changed = ids.filter(id => {
+        const before = findSelectedClip(timeline, id)
+        const after = findSelectedClip(next, id)
+        return before && after && (before.source_id !== after.source_id || before.source_in_ms !== after.source_in_ms)
+      })
+      if (changed.length) {
+        state.past.push(timeline)
+        state.timeline = next
+        state.future = []
+        state.notice = '已重配 ' + changed.length + ' 镜，保留 ' + (ids.length - changed.length) + ' 镜。可撤销，确认后请保存。'
+      } else state.notice = '没有符合时长且不重复的候选，已保留原画面。'
+    } catch (err) {
+      state.notice = err instanceof Error ? err.message : '重配失败，已保留原画面'
+    } finally {
+      if (!destroyed) {
+        state.editBusy = false
+        render()
+        void refreshPresentationMedia()
+        void activatePreviewForCurrentPlayhead(false)
+      }
+    }
+  }
+
   const applyReplacement = async (candidate: CandidateItem) => {
     const timeline = state.timeline
     const clip = findSelectedClip(timeline, state.selectedClipId)
     const media = state.mediaById[candidate.media_id]
-    if (!timeline || !clip || !media || !candidateFitsClip(candidate, clip) || state.editBusy) return
+    if (!timeline || !clip || clip.locked || state.saving || !media || !candidateFitsClip(candidate, clip) || state.editBusy) return
 
     state.editBusy = true
     state.notice = null
@@ -1499,7 +1690,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
   ) => {
     const timeline = state.timeline
     const clip = findSelectedClip(timeline, state.selectedClipId)
-    if (!timeline || !clip || state.editBusy) return
+    if (!timeline || !clip || clip.locked || state.editBusy || state.saving) return
 
     state.editBusy = true
     state.notice = null
@@ -1547,12 +1738,13 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         `/api/v1/finecut/plans/${encodeURIComponent(options.planId)}/timeline`,
         { method: 'PUT', body: JSON.stringify(state.timeline) },
       )
+      if (destroyed) return
+      state.timeline = savedTimeline = saved
       const artifact = await requestJson<JianyingDraftArtifact>('/api/v1/exports/jianying', {
         method: 'POST',
         body: JSON.stringify({ plan_id: options.planId }),
       })
       if (destroyed) return
-      state.timeline = saved
       state.notice = '剪映草稿已导出：' + artifact.output_path
     } catch (error) {
       if (!destroyed) {
@@ -1579,7 +1771,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         { method: 'PUT', body: JSON.stringify(state.timeline) },
       )
       if (destroyed) return
-      state.timeline = saved
+      state.timeline = savedTimeline = saved
       state.notice = '已保存'
     } catch {
       if (!destroyed) state.notice = '保存失败'
@@ -1662,7 +1854,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
       state.candidates = accepted
     } catch (error) {
       if (destroyed || state.selectedContextId !== contextId) return
-      state.error = error instanceof Error ? error.message : '候选读取失败'
+      state.notice = error instanceof Error ? error.message : '候选读取失败'
     } finally {
       if (!destroyed && state.selectedContextId === contextId) {
         state.candidateLoading = false
@@ -1683,7 +1875,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         ),
       ])
       if (destroyed) return
-      state.timeline = timeline
+      state.timeline = savedTimeline = timeline
       state.narration = narration
       state.past = []
       state.future = []
@@ -1711,12 +1903,19 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     }
   }
 
+  const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (state.timeline === savedTimeline) return
+    event.preventDefault()
+    event.returnValue = true
+  }
+  window.addEventListener('beforeunload', warnBeforeUnload)
   root.addEventListener('keydown', handleKeyboardShortcut)
   void load()
 
   return () => {
     destroyed = true
     previewRequestSerial += 1
+    window.removeEventListener('beforeunload', warnBeforeUnload)
     root.removeEventListener('keydown', handleKeyboardShortcut)
     currentPreviewVideo()?.pause()
     root.replaceChildren()

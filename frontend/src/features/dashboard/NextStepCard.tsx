@@ -1,5 +1,5 @@
 import { ArrowRightOutlined } from '@ant-design/icons'
-import { Button, Card, Flex, Typography } from 'antd'
+import { Button } from 'antd'
 
 export type NextStep = {
   label: string
@@ -7,24 +7,20 @@ export type NextStep = {
 }
 
 type NextStepCardProps = {
+  project?: string
   step: NextStep
   onContinue: () => void
 }
 
-export function NextStepCard({ step, onContinue }: NextStepCardProps) {
+export function NextStepCard({ step, project, onContinue }: NextStepCardProps) {
   return (
-    <Card variant="borderless">
-      <Flex justify="space-between" align="center" gap={24} wrap>
-        <div>
-          <Typography.Text type="secondary">继续下一步</Typography.Text>
-          <Typography.Title level={3} style={{ margin: '4px 0 0' }}>
-            {step.label}
-          </Typography.Title>
-        </div>
-        <Button type="primary" size="large" icon={<ArrowRightOutlined />} onClick={onContinue}>
-          {step.label}
-        </Button>
-      </Flex>
-    </Card>
+    <section className="studio-hero">
+      <small>CLIPATLAS　/　STUDIO 1.3</small>
+      <h1 title={project}>{project ?? '开始新项目'}</h1>
+      <p>{project ? '继续下一步' : '先创建一个项目，再导入素材或准备旁白。'}</p>
+      <Button className="hero-cta" size="large" onClick={onContinue}>
+        {step.label} <ArrowRightOutlined />
+      </Button>
+    </section>
   )
 }

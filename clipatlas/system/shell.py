@@ -124,19 +124,6 @@ class LocalShellService:
         self._launcher.open_folder(output_path)
         return output_path
 
-    def open_hypit_output(self, path: Path, workspace: Path) -> Path:
-        try:
-            output_path = path.expanduser().resolve(strict=True)
-            workspace_path = workspace.expanduser().resolve(strict=True)
-        except OSError as exc:
-            raise GeneratedArtifactPathError("Generated video does not exist") from exc
-        if not output_path.is_file():
-            raise GeneratedArtifactPathError("Generated video is not a file")
-        if workspace_path not in output_path.parents:
-            raise GeneratedArtifactPathError("Generated video is outside the Hypit workspace")
-        self._launcher.open_file(output_path)
-        return output_path
-
     def launch_jianying(self) -> Path:
         if self._platform != "win32":
             raise LocalSystemUnsupportedError(

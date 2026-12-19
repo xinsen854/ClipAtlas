@@ -305,6 +305,27 @@ describe('FineCut Phase 5B media presentation', () => {
     dispose()
   })
 
+  it('does not infer a fallback just because the clip references a segment ID', async () => {
+    const { root, dispose } = await mountWorkspace()
+    clip(root, CLIP_B).click()
+    await vi.waitFor(() => expect(root.textContent).not.toContain('DIRECT'))
+    expect(clip(root).dataset.presentationMarker).toBeUndefined()
+    dispose()
+  })
+
+  it('selects unresolved clips for review and clears the pending queue after approval', async () => {
+    const { root, dispose } = await mountWorkspace()
+    await vi.waitFor(() => expect(clip(root, CLIP_B).dataset.mediaStatus).toBe('missing'))
+    clickButton(root, '只看待确认 · 1')
+    expect(root.querySelector('.review-row[aria-pressed=true]')?.getAttribute('data-review-id')).toBe(CLIP_B)
+    clickButton(root, '确认并锁定')
+    expect(root.textContent).toContain('暂无待确认镜头')
+    expect(root.querySelector<HTMLButtonElement>('[data-next-pending]')?.disabled).toBe(true)
+    clickButton(root, '撤销')
+    expect(root.querySelectorAll('.review-row')).toHaveLength(1)
+    dispose()
+  })
+
   it('M3 preserves existing candidate/fallback display semantics without reranking', async () => {
     const { root, dispose } = await mountWorkspace()
 

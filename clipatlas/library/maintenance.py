@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from clipatlas.domain.models import utc_now
+from clipatlas.library.backups import finish_snapshot, snapshot
 
 
 class LibraryResetResult(BaseModel):
@@ -32,9 +33,6 @@ class LibraryMaintenance:
         if root == root.parent or self.db_path.is_relative_to(root):
             raise ValueError("Unsafe library cache root")
         token = uuid4().hex
-        backup = self.db_path.with_name(self.db_path.name + f".bak-reset-{token}")
-        with sqlite3.connect(self.db_path) as source, sqlite3.connect(backup) as destination:
-            source.backup(destination)
 
         connection = sqlite3.connect(self.db_path, timeout=10)
         moved: list[tuple[Path, Path]] = []
@@ -71,6 +69,8 @@ class LibraryMaintenance:
                     for entry in [Path(directory), *(Path(directory) / n for n in subdirs + files)]:
                         if entry.is_symlink() or entry.is_junction():
                             raise ValueError("Cache contains a symbolic link or junction")
+            # Do not create large protected backups for rejected requests.
+            backup = snapshot(self.db_path, "reset", token)
             for target in targets:
                 if target.exists():
                     holding.mkdir(exist_ok=True)
@@ -108,7 +108,8 @@ class LibraryMaintenance:
                 shutil.rmtree(holding)
             except OSError:
                 warning = f"解析已重置，但部分旧缓存暂未移除：{holding}"
+        backup, cleanup = finish_snapshot(self.db_path, backup, "reset")
         return LibraryResetResult(
             items_reset=len(items), cache_directories_removed=len(moved) if warning is None else 0,
-            backup_path=str(backup), warning=warning,
+            backup_path=str(backup), warning="；".join(filter(None, (warning, cleanup))) or None,
         )

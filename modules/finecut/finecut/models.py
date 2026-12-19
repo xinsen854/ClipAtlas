@@ -12,6 +12,8 @@ class Clip(BaseModel):
     duration_ms: int = Field(gt=0)
     source_in_ms: int = Field(ge=0)
     source_out_ms: int = Field(gt=0)
+    locked: bool = False
+    review_reason: Literal["source", "reuse", "generic", "related", "rematched"] | None = None
     opacity: float = Field(default=1.0, ge=0.0, le=1.0)
     volume: float = Field(default=1.0, ge=0.0)
     transform: dict[str, float] = Field(default_factory=dict)

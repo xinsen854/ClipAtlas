@@ -31,6 +31,14 @@ def bundle_root() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
+def _window() -> tk.Tk:
+    root = tk.Tk()
+    icon = bundle_root() / "assets" / "clipatlas_icon.ico"
+    if sys.platform == "win32" and icon.is_file():
+        root.iconbitmap(str(icon))
+    return root
+
+
 def start_server(app, host: str, port: int) -> uvicorn.Server:
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port,
                             log_config=None, access_log=False))
@@ -101,7 +109,7 @@ def configure_firewall() -> None:
 
 
 def host_window() -> None:
-    root = tk.Tk()
+    root = _window()
     root.title("ClipAtlas 素材库共享端")
     root.geometry("690x440")
     root.configure(bg="#f8f4ef")
@@ -202,7 +210,7 @@ def make_shortcut(path: Path, executable: Path, arguments: str) -> None:
 
 
 def install_window() -> None:
-    root = tk.Tk()
+    root = _window()
     root.title("ClipAtlas 素材搜索 · 安装程序")
     root.geometry("680x430")
     frame = ttk.Frame(root, padding=26)
@@ -257,7 +265,7 @@ def install_window() -> None:
 
 
 def uninstall() -> None:
-    root = tk.Tk(); root.withdraw()
+    root = _window(); root.withdraw()
     if not messagebox.askyesno(TITLE, "卸载局域网素材搜索？原 ClipAtlas 和标注数据会保留。"):
         return
     import winreg
@@ -323,7 +331,7 @@ def main() -> None:
         log.flush()
         if args.serve_client or args.serve_host:
             raise
-        root = tk.Tk(); root.withdraw()
+        root = _window(); root.withdraw()
         messagebox.showerror(TITLE, f"{exc}\n\n日志：{CONFIG / 'app.log'}")
 
 

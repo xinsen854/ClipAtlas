@@ -4,6 +4,7 @@ from PyInstaller.utils.hooks import collect_all
 
 root = Path(SPECPATH)
 datas = [(str(root / 'frontend' / 'dist-lan'), 'frontend/dist-lan')]
+datas.append((str(root / 'assets' / 'clipatlas_icon.ico'), 'assets'))
 binaries = []
 hiddenimports = []
 for package in ('webview', 'uvicorn', 'dashscope'):

@@ -100,8 +100,8 @@ function response(payload: unknown, status = 200): Response {
   })
 }
 
-function installFetch(options: { exportError?: string } = {}) {
-  let savedTimeline = clone(timeline)
+function installFetch(options: { exportError?: string; initial?: typeof timeline } = {}) {
+  let savedTimeline = clone(options.initial ?? timeline)
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
@@ -193,6 +193,73 @@ afterEach(() => {
 })
 
 describe('FineCut workspace', () => {
+  it('advances through flagged shots, wraps around, and skips locked shots', async () => {
+    const initial = clone(timeline)
+    const first = { ...initial.tracks[0].clips[0], review_reason: 'reuse' }
+    const second = { ...first, id: 'second', timeline_start_ms: 5000, review_reason: 'related' }
+    initial.tracks[0].clips = [first, second]
+    installFetch({ initial })
+    const root = document.createElement('div')
+    document.body.append(root)
+    const dispose = mountFineCut(root, { planId: PLAN_ID })
+    const selected = () => root.querySelector<HTMLButtonElement>('.review-row[aria-pressed=true]')?.dataset.reviewId
+    await vi.waitFor(() => expect(root.textContent).toContain('DIRECT'))
+    findButton(root, '只看待确认 · 2').click()
+    expect(selected()).toBe(CLIP_ID)
+    findButton(root, '下一待审').click()
+    expect(selected()).toBe('second')
+    findButton(root, '下一待审').click()
+    expect(selected()).toBe(CLIP_ID)
+    findButton(root, '确认并锁定').click()
+    expect(selected()).toBe('second')
+    expect(findButton(root, '下一待审').disabled).toBe(true)
+    await vi.waitFor(() => expect(root.textContent).toContain('B-DIRECT'))
+    dispose()
+  })
+
+  it('warns on reload only for unsaved changes, including undo after saving', async () => {
+    installFetch()
+    const root = document.createElement('div')
+    document.body.append(root)
+    const dispose = mountFineCut(root, { planId: PLAN_ID })
+    const clean = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    await vi.waitFor(() => expect(root.textContent).toContain('DIRECT'))
+    root.querySelector<HTMLButtonElement>('[data-review-id]')!.click()
+    expect(clean()).toBe(true)
+    findButton(root, '确认并锁定').click()
+    expect(root.textContent).toContain('有未保存的修改')
+    expect(clean()).toBe(false)
+    findButton(root, '撤销').click()
+    expect(clean()).toBe(true)
+    findButton(root, '重做').click()
+    findButton(root, '保存').click()
+    await vi.waitFor(() => expect(root.textContent).toContain('已保存'))
+    expect(clean()).toBe(true)
+    findButton(root, '撤销').click()
+    expect(clean()).toBe(false)
+    dispose()
+    expect(clean()).toBe(true)
+  })
+
+  it('locks a clip, blocks changes and saves the lock until explicitly undone', async () => {
+    const harness = installFetch()
+    const root = document.createElement('div')
+    document.body.append(root)
+    const dispose = mountFineCut(root, { planId: PLAN_ID })
+    await vi.waitFor(() => expect(root.textContent).toContain('DIRECT'))
+    root.querySelector<HTMLButtonElement>('[data-review-id]')!.click()
+    findButton(root, '确认并锁定').click()
+    expect(findButton(root, '重配本镜').disabled).toBe(true)
+    expect(findButton(root, '重配待确认镜头').disabled).toBe(true)
+    expect(findCard(root, 'DIRECT').draggable).toBe(false)
+    findButton(root, '保存').click()
+    await vi.waitFor(() => expect(root.textContent).toContain('已保存'))
+    expect(harness.getSavedTimeline().tracks[0].clips[0]).toMatchObject({ locked: true })
+    findButton(root, '撤销').click()
+    expect(findButton(root, '重配本镜').disabled).toBe(false)
+    dispose()
+  })
+
   it('saves the editing draft before exporting it to Jianying', async () => {
     const { fetchMock } = installFetch()
     const root = document.createElement('div')

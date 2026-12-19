@@ -317,7 +317,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
         description="默认使用视觉 + ASR + OCR 混合召回；也可切换查看单独视频向量或历史语义标注。"
       />
 
-      <Card variant="borderless">
+      <Card className="studio-search" variant="borderless">
         <Flex vertical gap={12}>
           <Radio.Group
             value={searchMode}
@@ -332,7 +332,7 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
           <Input.TextArea
             aria-label="搜索素材"
             value={query}
-            rows={3}
+            rows={2}
             placeholder="例如：越野测试；雨夜里有人撑伞等公交；画面出现某个地名或参数……"
             onChange={(event) => setQuery(event.target.value)}
             onPressEnter={(event) => {
@@ -364,6 +364,10 @@ export function SearchPage({ projectIds }: SearchPageProps = {}) {
       {searchMutation.isIdle ? (
         <Card variant="borderless">
           <Empty description="输入描述后开始素材搜索" />
+          <div className="search-examples">
+            {(searchMode === 'local' ? ['蓝色', '白色方块', '绿色'] : ['雨夜的街道', '海边日落', '推门走进房间']).map(text =>
+              <Button key={text} onClick={() => setQuery(text)}>{text}</Button>)}
+          </div>
         </Card>
       ) : null}
 

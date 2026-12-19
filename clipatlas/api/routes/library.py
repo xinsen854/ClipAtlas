@@ -1,7 +1,7 @@
 import asyncio
+import math
 import os
 import sqlite3
-import math
 import time
 from datetime import datetime
 from pathlib import Path
@@ -14,9 +14,10 @@ from pydantic import BaseModel, Field
 from clipatlas.catalog.store import CatalogStore
 from clipatlas.concurrency import drain_on_cancel
 from clipatlas.domain.models import AnnotationOrigin, SemanticAnnotation
+from clipatlas.library.backups import BackupInfo, backup_info, prune
 from clipatlas.library.cache_location import CacheMoveResult, move_library_cache
-from clipatlas.library.index_progress import LibraryIndexProgressReader, VideoIndexProgress
 from clipatlas.library.capability_progress import CapabilityProgress, capability_progress
+from clipatlas.library.index_progress import LibraryIndexProgressReader, VideoIndexProgress
 from clipatlas.library.maintenance import LibraryMaintenance, LibraryResetResult
 from clipatlas.library.models import LibraryItem, LibraryItemStatus, LibraryRoot, ScanReport
 from clipatlas.library.store import LibraryStore
@@ -45,12 +46,27 @@ class CacheLocationResponse(BaseModel):
     path: str
     restart_required: bool
     environment_managed: bool
+    backups: BackupInfo
+
+
+class PruneRequest(BaseModel):
+    confirm: Literal["PRUNE_LIBRARY_BACKUPS"]
+
+
+@router.post("/backups/prune", response_model=BackupInfo)
+def prune_backups(request: Request, body: PruneRequest) -> BackupInfo:
+    db = cast(LibraryMaintenance, request.app.state.library_maintenance).db_path
+    warning = prune(db)
+    result = backup_info(db)
+    result.warning = warning or result.warning
+    return result
 
 
 @router.get('/cache-location', response_model=CacheLocationResponse)
 def get_cache_location(request: Request) -> CacheLocationResponse:
     settings = cast(SettingsStore, request.app.state.settings_store)
     return CacheLocationResponse(
+        backups=backup_info(request.app.state.library_maintenance.db_path),
         path=str(Path(os.getenv('CLIPATLAS_LIBRARY_CACHE_ROOT', './data/library-cache')).resolve()),
         restart_required=getattr(request.app.state, 'cache_restart_required', False),
         environment_managed=settings.public_snapshot().library_cache_root.source == 'environment',
@@ -375,11 +391,23 @@ async def reset_analysis(request: Request, body: ResetLibraryRequest) -> Library
     worker = cast(SequentialLibraryWorker, request.app.state.library_worker)
     if worker.operation_lock.locked():
         raise HTTPException(status_code=409, detail="请等待当前素材解析完成后再清空")
-    _processing_supervisor(request).pause()
+    supervisor = _processing_supervisor(request)
     maintenance = cast(LibraryMaintenance, request.app.state.library_maintenance)
-    async with worker.operation_lock:
+
+    async def reset() -> LibraryResetResult:
+        was_paused = supervisor.paused
+        supervisor.pause()
         try:
             return await asyncio.to_thread(maintenance.reset_analysis)
+        except BaseException:
+            if not was_paused:
+                supervisor.resume()
+            raise
+
+    async with worker.operation_lock:
+        try:
+            # Keep the lock until the real outcome is known, even after disconnect.
+            return await drain_on_cancel(reset())
         except (ValueError, OSError, sqlite3.Error) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

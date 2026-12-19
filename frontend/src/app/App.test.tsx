@@ -22,5 +22,5 @@ test('renders ClipAtlas application name', () => {
     </QueryClientProvider>,
   )
 
-  expect(screen.getByAltText('ClipAtlas')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'ClipAtlas' })).toBeInTheDocument()
 })

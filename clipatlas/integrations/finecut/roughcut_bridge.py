@@ -1,5 +1,6 @@
-from clipatlas.roughcut.models import RoughCutPlan
 from finecut.models import Clip, TimelineDocument, Track
+
+from clipatlas.roughcut.models import RoughCutPlan
 
 
 def timeline_from_roughcut(
@@ -11,6 +12,13 @@ def timeline_from_roughcut(
 ) -> TimelineDocument:
     video_clips = [
         Clip(
+            review_reason=(
+                "reuse" if clip.schedule_level == "reuse" or clip.match_level == "REUSE"
+                else "source" if clip.match_level == "SOURCE"
+                else "generic" if clip.match_level == "GENERIC"
+                else "related" if clip.match_level == "RELATED"
+                else None
+            ),
             source_id=str(clip.segment_id),
             source_path=clip.source_uri,
             timeline_start_ms=clip.timeline_in_ms,

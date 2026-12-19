@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from clipatlas.integrations.finecut.candidate_bridge import candidate_list_from_beat
 from clipatlas.integrations.finecut.media_bridge import media_reference
 from clipatlas.integrations.finecut.narration_bridge import narration_reference
+from clipatlas.integrations.finecut.review import rematch
 from clipatlas.integrations.finecut.roughcut_bridge import timeline_from_roughcut
 from clipatlas.roughcut.models import RoughCutPlan, ScriptBeat
 from clipatlas.speech.models import NarrationTrack
@@ -99,6 +100,33 @@ def _resolve_source_media(
     if len(candidate_ids) > 1:
         raise HTTPException(status_code=409, detail="FineCut media source is ambiguous")
     return _media(request, next(iter(candidate_ids)))
+
+
+@router.post("/plans/{plan_id}/rematch", response_model=TimelineDocument)
+def rematch_clips(
+    request: Request, plan_id: UUID, document: TimelineDocument, target_ids: set[UUID],
+) -> TimelineDocument:
+    plan = _plan(request, plan_id)
+    if document.source_plan_id != plan_id or document.project_id != plan.project_id:
+        raise HTTPException(status_code=400, detail="FineCut timeline identity mismatch")
+
+    def lookup(wanted: set[UUID]) -> dict[UUID, MediaReference]:
+        found: dict[UUID, MediaReference] = {}
+        offset = 0
+        while len(found) < len(wanted):
+            page = request.app.state.library_store.list_items(limit=200, offset=offset)
+            for item in page:
+                if item.video_id in wanted and (ref := media_reference(item)) is not None:
+                    found[ref.media_id] = ref
+            if len(page) < 200:
+                break
+            offset += len(page)
+        return found
+
+    try:
+        return rematch(plan, document, target_ids, lookup)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/plans/{plan_id}/timeline", response_model=TimelineDocument)

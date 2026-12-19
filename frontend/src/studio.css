@@ -1,0 +1,90 @@
+body { margin: 0; background: #f6f7f5; }
+.studio-shell { --ink: #243e3b; --jade: #287163; --edge: #e4eae6; }
+.studio-shell .ant-layout-sider-children { display: flex; flex-direction: column; border-right: 1px solid var(--edge); overflow: auto; scrollbar-width: thin; }
+.studio-brand { display: flex; align-items: center; gap: 12px; padding: 29px 22px 34px; color: var(--ink); font-size: 22px; letter-spacing: -.8px; font-weight: 650; line-height: 1.25; }
+.studio-brand small { display: block; color: #6d8380; margin-top: 4px; font-size: 11px; letter-spacing: 1.6px; font-weight: 400; }
+.studio-shell .ant-menu-root { width: auto; padding: 0 10px 18px; }
+.studio-shell .ant-menu-item { border-radius: 9px; font-weight: 500; }
+.studio-shell .ant-menu-item-divider { margin: 17px 15px; border-color: var(--edge); }
+.studio-shell .ant-menu-item-selected::before { content: ''; position: absolute; inset: 14px auto 14px 0; width: 3px; background: #529583; border-radius: 4px; }
+.studio-footer { display: flex; align-items: center; justify-content: space-between; padding: 17px 0 0; margin: auto 23px 0; border-top: 1px solid var(--edge); color: #6d8380; }
+.studio-footer a.ant-typography { color: #617875; font-size: 13px; }
+.studio-footer .anticon { margin-right: 5px; }
+.studio-signature { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 18px 23px 22px; }
+.studio-signature::before, .studio-signature::after { content: ''; width: 29px; height: 1px; background: #dedfd4; }
+.studio-signature img { display: block; height: auto; }
+@media (max-height: 770px) {
+  .studio-brand { padding-block: 18px 20px; }
+  .studio-shell .ant-menu-item-divider { margin-block: 9px; }
+  .studio-footer { padding-top: 11px; }
+  .studio-signature { margin-block: 9px 13px; }
+}
+.studio-top.ant-layout-header { display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(20px,2.25vw,42px); line-height: normal; gap: 12px; border-bottom: 1px solid var(--edge); }
+.studio-top .ant-select { max-width: 29vw; }
+.studio-top .ant-select-selection-item { font-weight: 600; }
+.studio-health { display: inline-flex; align-items: center; gap: 9px; color: #54706c; font-size: 13px; }
+.studio-health::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #9aa; }
+.studio-health.online::before { background: #279567; box-shadow: 0 0 0 4px #e8f6ed; }
+.studio-health.offline::before { background: #c8553c; }
+.studio-scroll { padding: clamp(20px,2.25vw,42px); scrollbar-color: #c3cfce transparent; }
+.studio-scroll > :not(.finecut-root) { max-width: 1500px; margin-inline: auto; }
+.studio-scroll .ant-card { border: 1px solid var(--edge); box-shadow: 0 2px 4px #18373804; }
+.studio-scroll .ant-card-head { border-color: #edf0ef; }
+.studio-scroll .ant-card-head .anticon { color: var(--jade); }
+.studio-scroll .ant-card-extra small { color: #617673; }
+.studio-scroll .ant-statistic-content { font-variant-numeric: tabular-nums; font-weight: 600; }
+.studio-page-head h2.ant-typography { font-size: 26px; letter-spacing: -.03em; margin-top: 0; }
+.studio-page-head .ant-typography-secondary { max-width: 76ch; }
+.studio-hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 18px; padding: clamp(24px,3vw,48px); color: #fff; background: #e0ebe6 url('/assets/dusk.webp') center 54% / cover no-repeat; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: clamp(232px,20vw,348px); }
+.studio-hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #e5f0ebe8, #e5efea99 33%, transparent 65%); z-index: -1; }
+.studio-hero small { color: #89673a; letter-spacing: .21em; font: 600 11px/1.4 'Segoe UI', sans-serif; }
+.studio-hero h1 { color: #1d403c; font-size: clamp(29px,2.8vw,46px); font-weight: 600; margin: 14px 0 8px; line-height: 1.2; max-width: 63%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; letter-spacing: -.03em; }
+.studio-hero p { color: #435f5a; margin: 0 0 24px; line-height: 1.7; max-width: 58%; font-size: 15px; }
+.studio-hero .hero-cta.ant-btn { border: 0; background: #306f62; color: #fff; box-shadow: 0 4px 12px #315f5320; font-size: 14px; font-weight: 600; padding: 0 19px; gap: 14px; }
+.studio-hero .hero-cta.ant-btn:hover { background: #255c50; color: #fff; }
+.studio-welcome { margin-top: 22px; display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+.studio-welcome .ant-card { min-width: 0; }
+.studio-badge { color: #207260; background: #e6f5ed; padding: 4px 10px; font-size: 12px; border-radius: 16px; }
+.setup-body { display: grid; gap: 16px; }
+.setup-body > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.setup-body a { font-weight: 600; }
+.studio-privacy { color: #607572; margin: 18px 3px; font-size: 13px; }
+.studio-privacy .anticon { margin-right: 5px; }
+.demo-strip { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; padding: 15px 9px; border-radius: 9px; background: radial-gradient(ellipse 3.5px 2.5px, #b8c7c3 92%, transparent) 0 2px / 16px 10px repeat-x, radial-gradient(ellipse 3.5px 2.5px, #b8c7c3 92%, transparent) 0 calc(100% - 2px) / 16px 10px repeat-x, #e5ece9; }
+.demo-strip img { width: 100%; height: auto; aspect-ratio: 1.45; object-fit: cover; border-radius: 4px; filter: saturate(.38) brightness(1.14); opacity: .75; }
+.studio-shortcuts { display: grid; gap: 16px; grid-template-columns: repeat(3,1fr); }
+.studio-shortcuts button, .studio-section button { cursor: pointer; text-align: left; color: #192c30; background: white; border: 1px solid var(--edge); border-radius: 14px; display: flex; align-items: center; gap: 14px; padding: 21px; line-height: 1.5; font-family: inherit; font-size: 16px; font-weight: 600; transition: background .15s,border-color .15s; }
+.studio-shortcuts button:hover, .studio-section button:hover { background: #f9fffb; border-color: #7cb9a5; }
+.studio-shortcuts button > .anticon:first-child { padding: 12px; border-radius: 12px; background: #e0f1ea; font-size: 21px; color: #186655; }
+.studio-shortcuts button:nth-child(2) > .anticon:first-child { color: #966332; background: #faf0db; }
+.studio-shortcuts button:nth-child(3) > .anticon:first-child { color: #4e6481; background: #e8eef8; }
+.studio-shortcuts .anticon-arrow-right { font-size: 15px; margin-left: auto; color: #72908e; }
+.studio-shortcuts small { display: block; color: #607572; font-size: 13px; font-weight: 400; margin-top: 5px; }
+.studio-section { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 -8px; }
+.studio-section h2 { margin: 0; font-size: 20px; }
+.studio-section button { font-size: 14px; color: var(--jade); padding: 7px 12px; border-radius: 8px; }
+.library-stats > .ant-card { flex: 1 1 104px; border-radius: 11px; }
+.library-stats > .ant-card-hoverable:hover { border-color: #7cb9a5; }
+.library-stats .ant-card:first-child { background: #e9f4ee; }
+.library-stats .ant-card:first-child .ant-statistic-title { color: #427268; }
+.library-stats .ant-card:first-child .ant-statistic-content { color: #21584d; }
+.library-stats .ant-card:nth-child(4) .ant-statistic-content { color: #17785b; }
+.studio-search .ant-radio-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio-search .ant-radio-button-wrapper { border: 0; background: #f1f5f4; border-radius: 7px; }
+.studio-search .ant-radio-button-wrapper-checked { background: #dff2e9; font-weight: 600; }
+.studio-search .ant-radio-button-wrapper::before { display: none; }
+.studio-search textarea.ant-input { font-size: 16px; padding: 14px; }
+.search-examples { display: flex; gap: 10px; justify-content: center; margin-top: 18px; }
+@media(max-width:1150px) {
+  .studio-top .ant-select { min-width: 155px !important; }
+  .studio-shortcuts button { padding: 14px; gap: 9px; }
+  .studio-shortcuts .anticon-arrow-right { display: none; }
+  .studio-welcome { grid-template-columns: 1.16fr 1fr; gap: 14px; }
+  .studio-hero { background-position: 60% center; }
+  .studio-hero h1 { font-size: 30px; }
+}
+@media(max-width:900px) {
+  .studio-welcome, .studio-shortcuts { grid-template-columns: 1fr; }
+  .studio-top.ant-layout-header { flex-wrap: wrap; height: auto; padding-block: 8px; }
+  .studio-hero h1, .studio-hero p { max-width: 100%; white-space: normal; }
+}

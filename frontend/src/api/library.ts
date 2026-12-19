@@ -1,7 +1,16 @@
 import { apiRequest } from './client'
 import type { LibraryItemStatus } from '../utils/statusMaps'
 
-export type CacheLocation = { path: string; restart_required: boolean; environment_managed: boolean }
+export type BackupInfo = {
+  directory: string; count: number; size_bytes: number; removable_bytes: number
+  protected_count: number; warning: string | null
+}
+export function pruneBackups(): Promise<BackupInfo> {
+  return apiRequest('/api/v1/library/backups/prune', {
+    method: 'POST', body: JSON.stringify({ confirm: 'PRUNE_LIBRARY_BACKUPS' }),
+  })
+}
+export type CacheLocation = { backups?: BackupInfo; path: string; restart_required: boolean; environment_managed: boolean }
 export type CacheMoveResult = {
   path: string; previous_path: string; files_moved: number; restart_required: boolean
   backup_path: string | null; warning: string | null

@@ -3,6 +3,7 @@ name: Visual Timeline Global Match
 on:
   push:
     branches:
+      - main
       - visual-timeline-global-match-v1
       - feat/auto-director-story-skill-v0.1
   pull_request:
@@ -63,7 +64,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -m pytest -q 2>&1 | tee full-pytest.log
+          python -m pytest -q tests modules/finecut/tests 2>&1 | tee full-pytest.log
           code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           exit 0

@@ -84,6 +84,8 @@ def test_reset_restores_files_and_rows_if_database_transaction_fails(library):
                   "BEGIN SELECT RAISE(ABORT, 'rollback fixture'); END")
     with pytest.raises(sqlite3.IntegrityError, match="rollback fixture"):
         maintenance.reset_analysis()
+    assert len(list(db.parent.glob("*.bak-reset-*"))) == 1
+    assert not list(db.parent.glob("*.complete"))
     assert store.get_item(item.id).status.value == "COMPLETED"
     assert all(f.read_bytes() == b"cached analysis" for f in files)
     assert source.read_bytes() == b"original media"
@@ -139,3 +141,54 @@ def test_reset_endpoint_requires_confirmation_and_refuses_busy_worker():
     assert client.post('/api/v1/library/reset-analysis', json={
         'confirm': 'CLEAR_ALL_LIBRARY_ANALYSIS',
     }).status_code == 409
+
+
+@pytest.mark.parametrize("paused", [True, False])
+@pytest.mark.parametrize("fail", [True, False])
+@pytest.mark.parametrize("disconnect", [True, False])
+async def test_reset_restores_running_queue_only_after_failure(paused, fail, disconnect):
+    import threading
+
+    from fastapi import HTTPException
+
+    from clipatlas.api.routes.library import ResetLibraryRequest, reset_analysis
+
+    started, release = threading.Event(), threading.Event()
+    lock = asyncio.Lock()
+    calls = []
+
+    def reset():
+        started.set()
+        assert release.wait(5)
+        if fail:
+            raise OSError("failed")
+        return "done"
+
+    state = SimpleNamespace(
+        library_worker=SimpleNamespace(operation_lock=lock),
+        library_maintenance=SimpleNamespace(reset_analysis=reset),
+        library_supervisor=SimpleNamespace(
+            processing_available=True, paused=paused,
+            pause=lambda: calls.append("pause"), resume=lambda: calls.append("resume"),
+        ),
+    )
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    body = ResetLibraryRequest(confirm="CLEAR_ALL_LIBRARY_ANALYSIS")
+    task = asyncio.create_task(reset_analysis(request, body))
+    assert await asyncio.to_thread(started.wait, 3)
+    if disconnect:
+        task.cancel()
+        await asyncio.sleep(0)
+    assert lock.locked() and calls == ["pause"]
+    release.set()
+    if disconnect:
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    elif fail:
+        with pytest.raises(HTTPException) as error:
+            await task
+        assert error.value.status_code == 409
+    else:
+        assert await task == "done"
+    assert calls == (["pause", "resume"] if fail and not paused else ["pause"])
+    assert not lock.locked()

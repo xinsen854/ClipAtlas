@@ -12,7 +12,6 @@ from clipatlas.api.maintenance import install_maintenance_gate
 from clipatlas.api.routes.auto_director import router as auto_director_router
 from clipatlas.api.routes.exports import router as exports_router
 from clipatlas.api.routes.examples import router as examples_router
-from clipatlas.api.routes.hypit import router as hypit_router
 from clipatlas.api.routes.index_results import router as index_results_router
 from clipatlas.api.routes.library import router as library_router
 from clipatlas.api.routes.narration_batches import router as narration_batches_router
@@ -51,8 +50,6 @@ from clipatlas.director.story_analyzer import StoryAnalyzer
 from clipatlas.director.story_evidence import StoryEvidenceBuilder
 from clipatlas.director.story_service import StoryDirectorService
 from clipatlas.director.story_store import StoryOutlineStore
-from clipatlas.hypit import HypitService
-from clipatlas.hypit.service import HypitConfigurationError
 from clipatlas.library.index_progress import LibraryIndexProgressReader
 from clipatlas.library.maintenance import LibraryMaintenance
 from clipatlas.ocr.store import OCRStore
@@ -78,17 +75,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     await asyncio.sleep(0)
     if supervisor_task.done():
         supervisor_task.result()
-    app.state.hypit_auto_start_error = None
-    if os.environ.get("CLIPATLAS_HYPIT_AUTO_START", "").strip() == "1":
-        try:
-            app.state.hypit_service.start()
-        except (HypitConfigurationError, OSError, RuntimeError) as exc:
-            app.state.hypit_auto_start_error = str(exc)
-            print(f"Hypit 自动启动失败：{exc}", flush=True)
     try:
         yield
     finally:
-        app.state.hypit_service.stop()
         app.state.library_supervisor.pause()
         stop.set()
         try:
@@ -105,7 +94,6 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
     app.state.settings_store = build_settings_store()
     app.state.settings_store.apply_missing_environment()
     app.state.service_probe = ServiceProbe()
-    app.state.hypit_service = HypitService.from_environment()
 
     app.state.project_store = build_project_store()
     app.state.project_rule_store = ProjectRuleStore(
@@ -315,7 +303,6 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
     app.include_router(segment_roles_router)
     app.include_router(search_router)
     app.include_router(settings_router)
-    app.include_router(hypit_router)
     app.include_router(speech_router)
     app.include_router(narration_batches_router)
     app.include_router(auto_director_router)

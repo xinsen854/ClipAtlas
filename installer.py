@@ -7,7 +7,7 @@
 功能：
   1. 说明：安装向导第一页展示软件说明与系统要求
   2. 环境检测：WebView2 Runtime / VC++ Redist 2015-2022 x64，缺失时给出国内下载地址
-  3. 安装完成后删除安装包（安装器自身），无需确认
+  3. 安装完成后保留安装包；快捷方式创建失败可单独重试
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tkinter as tk
+from contextlib import suppress
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -60,8 +61,8 @@ def check_webview2() -> tuple[bool, str]:
     import winreg
     for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         for subkey in (
-            r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\%s" % WEBVIEW2_GUID,
-            r"SOFTWARE\Microsoft\EdgeUpdate\Clients\%s" % WEBVIEW2_GUID,
+            rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_GUID}",
+            rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_GUID}",
         ):
             v = _reg_value_winreg(root, subkey, "pv")
             if v:
@@ -96,6 +97,9 @@ class InstallerApp:
         root.configure(bg="#F4F3EE")
 
         self.app_dir = self._locate_app_dir()
+        self.brand_dir = self.app_dir / "_internal" / "assets"
+        with suppress(OSError, tk.TclError):
+            root.iconbitmap(str(self.brand_dir / "clipatlas_icon.ico"))
         self.install_dir = tk.StringVar(value=DEFAULT_INSTALL_DIR)
 
         self._build_header()
@@ -122,22 +126,17 @@ class InstallerApp:
         return candidate
 
     def _build_header(self) -> None:
-        bar = tk.Frame(self.root, bg="#2F3945", height=72)
+        background = "#F6F7F5"
+        bar = tk.Frame(self.root, bg=background, height=72)
         bar.pack(fill="x")
         bar.pack_propagate(False)
-        # 深色头栏放方形 logo 图标（若打包资源缺失则仅显示文字）
-        try:
-            icon_path = self.app_dir / "_internal" / "assets" / "clipatlas_icon.png"
-            if icon_path.is_file():
-                logo_img = tk.PhotoImage(file=str(icon_path))
-                logo_img = logo_img.subsample(max(1, logo_img.width() // 40))
-                tk.Label(bar, image=logo_img, bg="#2F3945").pack(side="left", padx=(18, 6))
-                self._header_logo = logo_img  # 防止被 GC 回收
-        except Exception:
-            pass
-        tk.Label(bar, text=APP_NAME, bg="#2F3945", fg="white",
-                 font=("Microsoft YaHei UI", 20, "bold")).pack(side="left", padx=24)
-        tk.Label(bar, text="安装程序", bg="#2F3945", fg="#C9D4DE",
+        with suppress(OSError, tk.TclError):
+            self._header_logo = tk.PhotoImage(file=str(self.brand_dir / "clipatlas_icon.png"))
+            self._header_logo = self._header_logo.subsample(max(1, self._header_logo.width() // 40))
+            tk.Label(bar, image=self._header_logo, bg=background).pack(side="left", padx=(18, 0))
+        tk.Label(bar, text=APP_NAME, bg=background, fg="#203B36",
+                 font=("Microsoft YaHei UI", 20, "bold")).pack(side="left", padx=12)
+        tk.Label(bar, text="安装程序", bg=background, fg="#56736C",
                  font=("Microsoft YaHei UI", 11)).pack(side="left", padx=(0, 24))
 
     def _build_pages(self) -> None:
@@ -310,10 +309,13 @@ class InstallerApp:
         if not self.app_dir.exists():
             messagebox.showerror("错误", "未找到安装源（app 目录缺失）。请重新下载完整安装包。")
             return
-        target = Path(self.install_dir.get())
+        target = Path(self.install_dir.get().strip())
+        if not target.is_absolute():
+            messagebox.showerror("错误", "请选择完整的安装目录。")
+            return
         try:
             target.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
+        except OSError as exc:
             messagebox.showerror("错误", f"无法创建安装目录：{exc}")
             return
         self._show("install")
@@ -321,92 +323,68 @@ class InstallerApp:
         self._do_copy(target)
 
     def _do_copy(self, target: Path) -> None:
-        files = [f for f in self.app_dir.rglob("*") if f.is_file()]
-        total = len(files)
-        copied = 0
         try:
-            for src in files:
+            if not (self.app_dir / "ClipAtlas.exe").is_file():
+                raise FileNotFoundError("安装源缺少 ClipAtlas.exe，请重新下载完整安装包。")
+            files = [f for f in self.app_dir.rglob("*") if f.is_file()]
+            total = len(files)
+            self.progress["value"] = 0
+            for copied, src in enumerate(files, 1):
                 rel = src.relative_to(self.app_dir)
                 dst = target / rel
-                # 用户数据（数据库 / 配置 / 缓存 / 日志）保留现有内容，不覆盖；
-                # 其余程序文件（exe / _internal / 前端资源）总是覆盖，保证覆盖安装生效。
-                if rel.parts and rel.parts[0] == "data" and dst.exists():
-                    copied += 1
+                if rel.parts[0].casefold() == "data" and dst.exists():
                     continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.copy2(src, dst)
-                except PermissionError:
-                    messagebox.showerror(
-                        "安装失败",
-                        f"无法覆盖程序文件：\n{dst}\n\n请先关闭正在运行的 ClipAtlas，再重新安装。",
-                    )
-                    return
-                copied += 1
+                shutil.copy2(src, dst)
                 if copied % 200 == 0 or copied == total:
                     self.progress["value"] = copied / total * 100
                     self.status.config(text=f"复制文件 {copied}/{total} …")
                     self.root.update()
-            self._create_shortcuts(target)
-            self.progress["value"] = 100
-            self.status.config(text="创建快捷方式…")
-            self.root.update()
-            self.done_text.config(text=f"ClipAtlas 已安装到：\n{target}")
-            self._show("done")
-            self._self_delete()
-        except Exception as exc:
-            messagebox.showerror("安装失败", f"安装过程中出现错误：\n{exc}")
+        except OSError as exc:
+            self._show("dir")
+            messagebox.showerror("安装失败", f"请关闭正在运行的 ClipAtlas，检查目录权限和磁盘空间后重试。\n{exc}")
+            return
+
+        self.progress["value"] = 100
+        self.status.config(text="创建快捷方式…")
+        self.root.update()
+        notice = f"ClipAtlas 已安装到：\n{target}"
+        while True:
+            try:
+                self._create_shortcuts(target)
+                break
+            except (OSError, subprocess.SubprocessError) as exc:
+                if not messagebox.askretrycancel(
+                    "快捷方式创建失败",
+                    f"程序已安装，可直接运行 {target / 'ClipAtlas.exe'}。\n"
+                    f"创建快捷方式失败（{type(exc).__name__}）。重试或取消跳过此步骤。",
+                ):
+                    notice += "\n快捷方式未全部创建，请直接运行 ClipAtlas.exe。"
+                    break
+        self.done_text.config(text=notice)
+        self._show("done")
 
     def _create_shortcuts(self, target: Path) -> None:
-        exe = target / "ClipAtlas.exe"
-        ps = (
-            "$ws = New-Object -ComObject WScript.Shell; "
-            f"$s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\\{APP_NAME}.lnk'); "
-            f"$s.TargetPath = '{exe}'; $s.IconLocation = '{exe},0'; $s.WorkingDirectory = '{target}'; $s.Save(); "
-            f"$m = [Environment]::GetFolderPath('Programs') + '\\{APP_NAME}.lnk'; "
-            f"$s2 = $ws.CreateShortcut($m); $s2.TargetPath = '{exe}'; $s2.IconLocation = '{exe},0'; $s2.WorkingDirectory = '{target}'; $s2.Save()"
-        )
-        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
-                       capture_output=True, timeout=60)
-
-    def _self_delete(self) -> None:
-        """安装完成后删除安装包（安装器自身 exe），无需确认。
-
-        安装器运行时 Windows 不允许删除正在运行的 exe，因此先写一个轮询
-        bat：等待本进程完全退出（用户点“完成”关闭窗口）后再删除 exe，
-        顺带尝试清理空的所在目录。
+        ps = """
+            $ErrorActionPreference = 'Stop'
+            $dir = $env:CLIPATLAS_SHORTCUT_DIR
+            $exe = Join-Path $dir 'ClipAtlas.exe'
+            $ws = New-Object -ComObject WScript.Shell
+            foreach ($folder in 'Desktop', 'Programs') {
+                $path = Join-Path ([Environment]::GetFolderPath($folder)) 'ClipAtlas.lnk'
+                $link = $ws.CreateShortcut($path)
+                $link.TargetPath = $exe
+                $link.IconLocation = $exe + ',0'
+                $link.WorkingDirectory = $dir
+                $link.Save()
+                if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Shortcut not saved' }
+            }
         """
-        if not getattr(sys, "frozen", False):
-            return
-        target = Path(sys.argv[0]).resolve() if sys.argv[0] else Path(sys.executable).resolve()
-        if not target.exists():
-            return
-        exe_name = target.name
-        parent = target.parent
-        try:
-            import tempfile
-            bat = Path(tempfile.gettempdir()) / f"_clipatlas_setup_del_{os.getpid()}.bat"
-            bat.write_text(
-                "@echo off\r\n"
-                "set /a n=0\r\n"
-                ":wait\r\n"
-                f'tasklist /fi "imagename eq {exe_name}" 2>nul | find /i "{exe_name}" >nul\r\n'
-                "if errorlevel 1 goto del\r\n"
-                "ping -n 2 127.0.0.1 >nul\r\n"
-                "set /a n+=1\r\n"
-                "if %n% lss 60 goto wait\r\n"
-                ":del\r\n"
-                f'del /f /q "{target}"\r\n'
-                f'rmdir "{parent}" 2>nul\r\n'
-                'del /f /q "%~f0"\r\n',
-                encoding="gbk", errors="ignore",
-            )
-            subprocess.Popen(
-                ["cmd", "/c", str(bat)],
-                creationflags=0x08000000,  # CREATE_NO_WINDOW
-            )
-        except Exception:
-            pass
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+            env={**os.environ, "CLIPATLAS_SHORTCUT_DIR": str(target)},
+            capture_output=True, timeout=60, check=True,
+        )
 
     def _finish(self) -> None:
         self.root.destroy()
@@ -415,17 +393,13 @@ class InstallerApp:
 def main() -> None:
     # PyInstaller --windowed has a bootloader bug here (tkinter window never
     # appears), so we build --console and hide the console window ourselves.
-    try:
+    with suppress(AttributeError, OSError):
         cw = ctypes.windll.kernel32.GetConsoleWindow()
         if cw:
             ctypes.windll.user32.ShowWindow(cw, 0)  # SW_HIDE
-    except Exception:
-        pass
     root = tk.Tk()
-    try:
+    with suppress(AttributeError, OSError):
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except Exception:
-        pass
     app = InstallerApp(root)
     root.after(300, app.run_env_check)
     root.mainloop()

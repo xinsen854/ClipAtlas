@@ -25,10 +25,16 @@ def replace_clip(
         for index, clip in enumerate(track.clips):
             if clip.id != target_clip_id:
                 continue
+            if clip.locked:
+                raise ValueError("unlock the clip before editing")
             if not can_replace_clip(candidate, clip):
                 raise ValueError("candidate duration is shorter than timeline slot")
             track.clips[index] = clip.model_copy(
                 update={
+                    "review_reason": {
+                        "Fallback/Source": "source", "Fallback/Reuse": "reuse",
+                        "Generic": "generic", "B": "related",
+                    }.get(candidate.display_level),
                     "source_id": str(candidate.media_id),
                     "source_path": media.source_uri,
                     "source_in_ms": candidate.source_in_ms,
@@ -53,6 +59,8 @@ def trim_clip(
         for index, clip in enumerate(track.clips):
             if clip.id != target_clip_id:
                 continue
+            if clip.locked:
+                raise ValueError("unlock the clip before editing")
             if edge not in ("left", "right"):
                 raise ValueError("trim edge must be left or right")
             if delta_ms <= 0 or delta_ms >= clip.duration_ms:
@@ -86,6 +94,8 @@ def split_clip(
         for index, clip in enumerate(track.clips):
             if clip.id != target_clip_id:
                 continue
+            if clip.locked:
+                raise ValueError("unlock the clip before editing")
 
             clip_end_ms = clip.timeline_start_ms + clip.duration_ms
             if not clip.timeline_start_ms < split_timeline_ms < clip_end_ms:
@@ -123,6 +133,8 @@ def delete_clip(document: TimelineDocument, target_clip_id: UUID) -> TimelineDoc
         for index, clip in enumerate(track.clips):
             if clip.id != target_clip_id:
                 continue
+            if clip.locked:
+                raise ValueError("unlock the clip before editing")
             del track.clips[index]
             return updated
 
@@ -159,6 +171,8 @@ def update_clip_properties(
         for index, clip in enumerate(track.clips):
             if clip.id != target_clip_id:
                 continue
+            if clip.locked:
+                raise ValueError("unlock the clip before editing")
             values: dict[str, object] = {}
             if opacity is not None:
                 values["opacity"] = opacity

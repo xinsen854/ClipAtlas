@@ -72,7 +72,6 @@ def _prepare_environment() -> tuple[Path, int]:
             (data_dir / sub).mkdir(parents=True, exist_ok=True)
 
     os.chdir(root)
-    os.environ.setdefault("CLIPATLAS_HYPIT_AUTO_START", "1")
 
     if "CLIPATLAS_FRONTEND_DIST" not in os.environ:
         bundled_dist = bundle / "frontend_dist"
@@ -143,10 +142,14 @@ def _open_desktop_window(url: str) -> None:
         width=1360,
         height=880,
         min_size=(1024, 700),
-        background_color="#F4F3EE",
+        background_color="#F6F7F5",
     )
     try:
-        webview.start(debug=os.environ.get("CLIPATLAS_WEBVIEW_DEBUG") == "1")
+        icon = _bundle_root() / "assets" / "clipatlas_icon.ico"
+        webview.start(
+            debug=os.environ.get("CLIPATLAS_WEBVIEW_DEBUG") == "1",
+            icon=str(icon) if sys.platform == "win32" and icon.is_file() else None,
+        )
     except Exception as exc:  # noqa: BLE001
         _log(f"窗口启动失败：{exc!r}，回退到浏览器")
         import webbrowser

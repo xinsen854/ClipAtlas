@@ -11,7 +11,7 @@ type PageHeaderProps = {
 
 export function PageHeader({ title, description, extra }: PageHeaderProps) {
   return (
-    <Flex justify="space-between" align="flex-start" gap={24} wrap>
+    <Flex className="studio-page-head" justify="space-between" align="flex-start" gap={24} wrap>
       <div>
         <Title level={2} style={{ marginBottom: description ? 4 : 0 }}>
           {title}

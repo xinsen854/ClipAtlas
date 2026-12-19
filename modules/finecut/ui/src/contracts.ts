@@ -14,6 +14,8 @@ export type TimelineClip = {
   duration_ms: number
   source_in_ms: number
   source_out_ms: number
+  locked?: boolean
+  review_reason?: 'source' | 'reuse' | 'generic' | 'related' | 'rematched' | null
   opacity: number
   volume: number
   transform: Record<string, number>

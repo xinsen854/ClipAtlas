@@ -167,3 +167,21 @@ def test_delete_clip_rejects_unknown_target() -> None:
     document, _ = _document()
     with pytest.raises(ValueError, match="target clip not found"):
         delete_clip(document, uuid4())
+
+
+def test_locked_clip_rejects_all_edits():
+    from finecut.editing import update_clip_properties
+
+    doc, clip = _document()
+    doc.tracks[0].clips[0].locked = True
+    candidate = _candidate(duration_ms=5000)
+    media = MediaReference(media_id=candidate.media_id, source_uri="local.mp4")
+    for edit in (
+        lambda: trim_clip(doc, clip.id, edge="left", delta_ms=100),
+        lambda: split_clip(doc, clip.id, split_timeline_ms=3000),
+        lambda: delete_clip(doc, clip.id),
+        lambda: replace_clip(doc, clip.id, candidate, media),
+        lambda: update_clip_properties(doc, clip.id, volume=0.5),
+    ):
+        with pytest.raises(ValueError, match="unlock"):
+            edit()

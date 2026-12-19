@@ -55,7 +55,7 @@ describe('AppShell', () => {
   it('places rules before material processing in the navigation', async () => {
     renderShell()
 
-    const labels = ['工作台', '本批规则', '素材库', '素材搜索', '文案与旁白', '自动编导', '剪辑草稿', 'Hypit', '设置']
+    const labels = ['工作台', '本批规则', '素材库', '素材搜索', '文案与旁白', '自动编导', '剪辑草稿', '设置']
     for (const label of labels) {
       expect(await screen.findByText(label)).toBeInTheDocument()
     }
@@ -80,6 +80,8 @@ describe('AppShell', () => {
   it('keeps the sidebar fixed while only the right content pane scrolls', () => {
     renderShell()
 
+    expect(screen.getByRole('img', { name: 'ClipAtlas' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '作者标志' })).toBeInTheDocument()
     expect(screen.getByTestId('app-sidebar')).toHaveStyle({
       position: 'fixed',
       height: '100vh',

@@ -53,29 +53,3 @@ def test_fastapi_lifespan_starts_and_stops_library_supervisor(tmp_path: Path, mo
         assert supervisor.started is True
 
     assert supervisor.stopped is True
-
-
-class RecordingHypitService:
-    def __init__(self) -> None:
-        self.started = False
-        self.stopped = False
-
-    def start(self) -> None:
-        self.started = True
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-def test_fastapi_lifespan_auto_starts_hypit_when_enabled(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("CLIPATLAS_LIBRARY_DB", str(tmp_path / "library.sqlite3"))
-    monkeypatch.setenv("CLIPATLAS_LIBRARY_CACHE_ROOT", str(tmp_path / "cache"))
-    monkeypatch.setenv("CLIPATLAS_HYPIT_AUTO_START", "1")
-    app = create_app()
-    hypit = RecordingHypitService()
-    app.state.hypit_service = hypit
-
-    with TestClient(app):
-        assert hypit.started is True
-
-    assert hypit.stopped is True

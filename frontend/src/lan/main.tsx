@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Alert, AutoComplete, Button, Card, ConfigProvider, Empty, Flex, Select, Space, Tag, Typography } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { DesktopOutlined, ReloadOutlined } from '@ant-design/icons'
+import brandMark from '../assets/clipatlas.svg'
+import { ReloadOutlined } from '@ant-design/icons'
 import { theme } from '../app/theme'
 import { SearchPage } from '../features/search/SearchPage'
 import { useAppStore } from '../stores/useAppStore'
@@ -79,7 +80,7 @@ export function LanApp() {
 
   return <Flex vertical gap={24} style={{ maxWidth: 1440, margin: 'auto', padding: 32 }}>
     <Flex justify="space-between" align="center" wrap gap={12}>
-      <Space><DesktopOutlined style={{ fontSize: 28, color: '#d97706' }} />
+      <Space><img src={brandMark} width="35" height="35" alt="ClipAtlas" />
         <div><Typography.Title level={3} style={{ margin: 0 }}>ClipAtlas 素材搜索</Typography.Title>
           <Typography.Text type="secondary">局域网版 · 共享标注素材库</Typography.Text></div></Space>
       <Tag color={connection && online ? 'green' : 'default'}>{connection ? (online ? '已连接 · ' + connection.name : '连接中断') : '尚未连接'}</Tag>
