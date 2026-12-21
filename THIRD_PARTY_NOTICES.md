@@ -35,3 +35,11 @@ Sources: [Sintel](https://durian.blender.org/) and
 [Tears of Steel](https://mango.blender.org/).
 The three geometric sample videos shipped with ClipAtlas are original demo
 assets; their supplied annotations are human-authored, not model outputs.
+
+The [v1.3.0 product tour](docs/screenshots/v1.3.0/tour) includes excerpts from
+[*Tears of Steel*](https://mango.blender.org/) (2012), © Blender Foundation,
+licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+The screenshots, shot-replacement GIF and draft read-back diagrams use selected
+clips and frames, cropped or resized for the documentation. Captions, overlays
+and the timeline layout were added for the demonstration. The sample project,
+annotations and edit decisions are illustrative and are not part of the film.
