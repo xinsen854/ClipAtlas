@@ -79,3 +79,29 @@ async def test_probe_normalizes_ffprobe_failure() -> None:
 
     with pytest.raises(MediaProbeError, match="ffprobe failed"):
         await probe.probe(Path("/tmp/broken.mp4"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("duration", "expected_ms"),
+    [("613.980000", 613980), ("N/A", 614059), ("0", 614059), (None, 614059)],
+)
+async def test_probe_uses_video_duration_without_trailing_audio(
+    duration: str | None, expected_ms: int
+) -> None:
+    payload = {
+        "format": {"duration": "614.059002"},
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1280,
+                "height": 720,
+                "avg_frame_rate": "50/1",
+                "duration": duration,
+            },
+            {"codec_type": "audio", "duration": "614.059002"},
+        ],
+    }
+    probe = MediaProbe(FakeRunner(CommandResult(0, json.dumps(payload), "")))
+    assert (await probe.probe(Path("tail.mp4"))).duration_ms == expected_ms

@@ -5,7 +5,7 @@ Search your footage by meaning. Cut to a voiceover. Replace one shot without reb
 
 <p align="center">
   简体中文 · <a href="README.en.md"><b>English</b></a> ·
-  <a href="https://github.com/xinsen854/ClipAtlas/releases/tag/v1.2.0">Windows 下载</a> ·
+  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest">Windows 下载</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="docs/verification/v1.3.0-studio.md">实测记录</a>
 </p>
@@ -14,7 +14,7 @@ Search your footage by meaning. Cut to a voiceover. Replace one shot without reb
 
 **ClipAtlas 是给剪辑师和内容团队用的本地优先 AI 视频工作台。** 它把硬盘里的视频按镜头和连续段落建立索引。你可以按画面、对白或屏幕文字找到原片里的几秒钟，把这些片段排上时间线，再交给剪映或支持 OpenTimelineIO 的工具继续剪。
 
-> **选对版本**　[Windows 安装包 v1.2.0](https://github.com/xinsen854/ClipAtlas/releases/tag/v1.2.0) 是已发布版本。本文截图来自 `main` 的 **v1.3.0 开发版**。想用新版审片、锁定和局部重配，请按下方「从源码运行」启动。
+> **Windows 下载**　打开[最新正式版](https://github.com/xinsen854/ClipAtlas/releases/latest)，剪辑主机选 `ClipAtlasSetup-v版本号.exe`，只需在局域网查素材的电脑选 `ClipAtlasSearchSetup.exe`。两个安装包不必都装。
 
 ## 只换第 2 镜，另外 3 镜不动
 
@@ -68,6 +68,8 @@ Search your footage by meaning. Cut to a voiceover. Replace one shot without reb
 **接入自己的素材。** 新建项目，添加本地素材目录。需要云端解析时，在设置中填写与地域匹配的百炼 / DashScope 服务地址和密钥，验证、保存并重启。开启局域网共享后，团队可通过配套客户端只读搜索和预览，不用复制整库。
 
 **本地优先不等于全程离线。** 项目、索引和草稿默认保存在本机。验证密钥及启用云端分析、编导或配音可能产生费用，并向服务商发送所需的帧、音视频片段或文本。升级前请退出程序并备份 `data` 目录。
+
+**Windows 密钥保护（1.3 起）**　主程序首次读取旧配置时，会用当前 Windows 账户的 DPAPI 加密保存在 `data/config/settings.json` 中的 API Key。加密并回读校验成功后才替换文件。换机、换账户或回退旧版前，请确保能重新获取密钥；旧版不能读取新格式。环境变量、历史备份和其他目录不会被改写。非 Windows 源码版不使用 DPAPI，建议通过环境变量配置。
 
 ## 从源码运行
 

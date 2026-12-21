@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="README.md"><b>简体中文</b></a> · English ·
-  <a href="https://github.com/xinsen854/ClipAtlas/releases/tag/v1.2.0">Windows download</a> ·
+  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest">Windows download</a> ·
   <a href="CHANGELOG.md">Changelog (中文)</a> ·
   <a href="docs/verification/v1.3.0-studio.md">Test report</a>
 </p>
@@ -13,7 +13,7 @@
 
 **ClipAtlas is a local-first AI video workspace for editors and production teams.** Search the footage on your drives by what you see, what you hear, or what appears on screen. Jump to the source timecode, build a rough cut from those moments, then take an editable timeline into Jianying or an OpenTimelineIO workflow.
 
-> **Choose a version.** The [Windows installer is v1.2.0](https://github.com/xinsen854/ClipAtlas/releases/tag/v1.2.0). The screenshots below show the **v1.3.0 development build** on `main`. Run from source for the new review queue, shot locks and selective rematching.
+> **Windows downloads.** From the [latest release](https://github.com/xinsen854/ClipAtlas/releases/latest), choose `ClipAtlasSetup-v<version>.exe` for the editing workstation or `ClipAtlasSearchSetup.exe` for a read-only LAN client. You only need one.
 
 ## Fix shot 2. Keep the other three.
 
@@ -67,6 +67,8 @@ The three built-in clips use hand-written Chinese annotations. The local demo ma
 **Bring your own footage.** Create a project and add a local media folder. For cloud analysis, configure a Bailian / DashScope key and its regional endpoint, verify, save and restart. Teams can enable read-only LAN search and preview through the companion client without copying the entire library.
 
 **Local-first does not mean every feature runs offline.** Projects, indexes and drafts live on your machine by default. Key validation and cloud features may incur charges. Depending on the task, analysis, story planning or speech synthesis may send frames, media excerpts or text to your provider. Quit the app and back up `data` before upgrading.
+
+**Windows key storage (1.3+).** On startup, the main app migrates API keys in its own `data/config/settings.json` to current-user Windows DPAPI. It verifies decryption before replacing the file. Have your keys available before moving to a different PC or account, or downgrading: older builds cannot read this format. Environment variables, previous backups and other installations are unchanged. On non-Windows source builds, use environment variables; DPAPI protection does not apply.
 
 ## Run from source
 

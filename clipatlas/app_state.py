@@ -47,8 +47,8 @@ from clipatlas.retrieval.indexer import SemanticIndexer
 from clipatlas.retrieval.intent import QwenRetrievalIntentBuilder, RetrievalIntentBuilder
 from clipatlas.retrieval.intent_search import IntentAwareHybridSearch
 from clipatlas.retrieval.local_rough_cut import LocalRoughCutSearch
-from clipatlas.retrieval.search import CoarseVideoSearchService, SemanticSearchService
 from clipatlas.retrieval.query_cache import RequirementQueryEmbeddingService
+from clipatlas.retrieval.search import CoarseVideoSearchService, SemanticSearchService
 from clipatlas.retrieval.video_indexer import CoarseVideoIndexer
 from clipatlas.roughcut.contracts import SegmentSearch
 from clipatlas.roughcut.planner import RoughCutPlanner
@@ -120,7 +120,9 @@ def build_settings_store() -> SettingsStore:
     settings_path = Path(
         os.getenv("CLIPATLAS_SETTINGS_FILE", "./data/config/settings.json")
     )
-    return SettingsStore(settings_path)
+    store = SettingsStore(settings_path)
+    store.migrate_windows_secrets()
+    return store
 
 
 def build_provider_registry() -> ProviderRegistry:
@@ -609,8 +611,8 @@ def build_rough_cut_runtime(
     search = search_service
     planner = None
     if search is not None:
-        from clipatlas.speech.narration_alignment import NarrationAlignmentService
         from clipatlas.asr.qwen import QwenAudioASRProvider
+        from clipatlas.speech.narration_alignment import NarrationAlignmentService
         key = os.getenv("CLIPATLAS_BAILIAN_API_KEY", "").strip()
         base = os.getenv("CLIPATLAS_BAILIAN_BASE_URL", "").strip()
         alignment_service = None

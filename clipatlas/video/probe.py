@@ -79,7 +79,14 @@ class MediaProbe:
             raise MediaProbeError("ffprobe output is missing format metadata")
 
         try:
-            duration_ms = round(float(media_format["duration"]) * 1000)
+            # An audio tail can extend the container past the final video frame.
+            # Using that tail for cuts forces Jianying to slow the last shot.
+            try:
+                duration_ms = round(float(video_stream["duration"]) * 1000)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                duration_ms = 0
+            if duration_ms <= 0:
+                duration_ms = round(float(media_format["duration"]) * 1000)
             width = int(video_stream["width"])
             height = int(video_stream["height"])
             codec = str(video_stream["codec_name"])
@@ -92,5 +99,5 @@ class MediaProbe:
                 video_codec=codec,
                 has_audio=has_audio,
             )
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise MediaProbeError("ffprobe returned incomplete video metadata") from exc

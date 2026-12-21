@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any, Literal
 
-from clipatlas.settings.bailian import derive_bailian_endpoints, is_aliyun_bailian_url
 from clipatlas.exports.models import DEFAULT_JIANYING_DRAFT_ROOT
+from clipatlas.settings import protection
+from clipatlas.settings.bailian import derive_bailian_endpoints, is_aliyun_bailian_url
 from clipatlas.settings.models import (
     PersistedSettings,
     PublicSettings,
@@ -96,7 +98,23 @@ class SettingsStore:
         if not self._path.exists():
             return PersistedSettings()
         payload = json.loads(self._path.read_text(encoding="utf-8"))
-        return PersistedSettings.model_validate(payload)
+        return self._decode(payload)
+
+    @staticmethod
+    def _decode(payload: dict[str, Any]) -> PersistedSettings:
+        decoded = payload.copy()
+        for field in _SECRET_FIELDS:
+            if isinstance(decoded.get(field), dict):
+                decoded[field] = protection.unprotect(decoded[field])
+        return PersistedSettings.model_validate(decoded)
+
+    def migrate_windows_secrets(self) -> None:
+        # Only the main application owns writes. LAN readers must not migrate files.
+        if not protection.WINDOWS or not self._path.is_file():
+            return
+        payload = json.loads(self._path.read_text(encoding="utf-8"))
+        if any(isinstance(payload.get(k), str) and payload[k] for k in _SECRET_FIELDS):
+            self._write_atomic(self._decode(payload))
 
     def update(self, patch: SettingsPatch) -> PersistedSettings:
         current = self.read_persisted().model_dump()
@@ -319,13 +337,26 @@ class SettingsStore:
 
     def _write_atomic(self, persisted: PersistedSettings) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = self._path.with_suffix(self._path.suffix + ".tmp")
         payload = persisted.model_dump(exclude_none=True)
-        temp_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        temp_path.replace(self._path)
+        if protection.WINDOWS:
+            for field in _SECRET_FIELDS:
+                if payload.get(field):
+                    payload[field] = protection.protect(payload[field])
+            # Verify before replacing legacy settings. Never fall back to plaintext.
+            if self._decode(payload) != persisted:
+                raise protection.SecretStorageError("密钥加密校验失败，配置未更新。")
+        content = json.dumps(payload, ensure_ascii=False, indent=2)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", dir=self._path.parent, encoding="utf-8", delete=False
+            ) as temp:
+                temp_path = Path(temp.name)
+                temp.write(content)
+            temp_path.replace(self._path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
     def _public_value(
         self,
