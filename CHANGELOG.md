@@ -1,5 +1,19 @@
 # 更新日志
 
+## v1.3.1 · Studio
+
+- **剪映与精剪**：同名导出自动编号，保留之前的草稿。修正非零起点视频的时长，恢复旧批次的画幅和封面。预览按画布比例计算位移，单条候选读取失败可重试。
+- **素材库**：扫描跳过暂时不可读的文件并提示；重解析回收旧帧，修复带标记分段的更新。精剪按索引查找素材，本地关键词中的百分号和下划线按字面匹配。
+- **局域网**：修复中文、空格及 # 目录的读取，统一缩略图缓存位置。建议工作台、共享端和检索端一起升级。
+- **数据与安装**：修复配置损坏导致的启动失败，限制已保存密钥的复用范围；缓存迁移结果不确定时保留恢复副本。项目删除同步处理编导大纲和精剪时间线。改进 Windows 快捷方式、重复启动和安装失败提示。
+
+### English
+
+- Jianying exports keep earlier drafts and number new copies. Fixed nonzero video timestamps, batch aspect ratios and covers, canvas-relative previews and candidate retries.
+- Scans report inaccessible files. Reprocessing cleans up obsolete frames and handles tagged segments. FineCut uses indexed lookups, and local search treats % and _ literally.
+- LAN search handles spaces, Chinese characters and # in paths, and respects the configured thumbnail cache. Update the workstation, host and clients together.
+- Improved startup with damaged settings, saved-key handling, cache recovery, project cleanup, Windows shortcuts and installer feedback.
+
 ## v1.3.0 · Studio
 
 - Windows 主程序自动迁移旧配置中的百炼、通义、向量和语音密钥；使用当前用户 DPAPI 加密，校验通过后原子替换。旧版不识别新配置，切换账户或回退前请确认能重新获取密钥。
