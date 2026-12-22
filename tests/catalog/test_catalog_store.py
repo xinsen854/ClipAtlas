@@ -258,3 +258,18 @@ def test_contamination_without_segment_id_is_found_by_video_time_overlap(tmp_pat
         )
     assert store.get_segment_contamination_kinds(prepared.segments[0].id) == ["black_title"]
     assert store.get_segment_contamination_kinds(prepared.segments[1].id) == []
+
+def test_search_uses_literal_like_characters(tmp_path):
+    store = CatalogStore(tmp_path / "catalog.db")
+    prepared = _ingested()
+    prepared.video.filename = "样片_01!50%.mp4"
+    store.save_prepared_video(prepared)
+    first, second = prepared.segments
+    for seg, text in [(first, "中文_01!50%"), (second, "中文A01!500")]:
+        store.save_annotation(SemanticAnnotation(segment_id=seg.id, origin=AnnotationOrigin.HUMAN,
+                                                description=text))
+    for keyword in ["_", "%", "!50%"]:
+        assert [x[0] for x in store.search_annotations_by_keywords([keyword])] == [first.id]
+        assert len(store.search_segments_by_filename([keyword])) == 2
+    assert not store.search_segments_by_filename(["样片%"])
+    assert len(store.search_annotations_by_keywords(["中文"])) == 2

@@ -61,6 +61,16 @@ def test_rotation_isolated_and_manual_cleanup_guarded(tmp_path):
     assert moves[-1].exists() and resets[-1].exists()
     assert all(p.exists() for p in unrelated)
     assert link is None or link.is_symlink()
+    # Protected (crash-leftover) backups survive ordinary prune but have an
+    # explicit opt-in cleanup entry.
+    assert backup_info(db).protected_count == 1
+    assert backup_info(db).protected_bytes == old.stat().st_size
+    result = client.post(url, json={**body, "include_protected": True}).json()
+    assert result["protected_count"] == 0 and result["count"] == 2
+    assert not old.exists()
+    assert moves[-1].exists() and resets[-1].exists()
+    assert all(p.exists() for p in unrelated[2:])
+    assert link is None or link.is_symlink()
 
 
 def test_cleanup_failure_preserves_success_and_warns(tmp_path, monkeypatch):

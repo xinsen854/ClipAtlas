@@ -203,6 +203,9 @@ export function LibraryPage() {
       ) : null}
 
       {addRootMutation.error ? <ErrorBlock error={addRootMutation.error} title="添加目录失败" /> : null}
+      {scanMutation.data?.skipped ? (
+        <Alert showIcon type="warning" message={'扫描跳过了 ' + scanMutation.data.skipped + ' 个文件或目录，请检查访问权限后重新扫描。'} />
+      ) : null}
       {scanMutation.error ? <ErrorBlock error={scanMutation.error} title="扫描失败" /> : null}
       {parsingActionError ? <ErrorBlock error={parsingActionError} title="解析失败" /> : null}
       {processingActionError ? (

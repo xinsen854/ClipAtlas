@@ -12,6 +12,9 @@ export const fineCutUiAvailable = true
 
 export type FineCutMountOptions = {
   planId: string
+  // Lets the host route block in-app navigation while edits are unsaved
+  // (beforeunload only covers tab close / refresh).
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 type PreviewStatus = 'gap' | 'resolving' | 'ready' | 'unresolved' | 'error'
@@ -26,6 +29,7 @@ type ClipPropertyUpdate = {
 type JianyingDraftArtifact = {
   draft_name: string
   output_path: string
+  warnings?: string[]
 }
 
 const DISPLAY_LEVELS = new Set([
@@ -123,7 +127,11 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 async function requestOptionalJson<T>(path: string): Promise<T | null> {
   const response = await fetch(path, { headers: { Accept: 'application/json' } })
-  if (!response.ok) return null
+  // Only a definite 404 means "no such media". A transient 500 (or any
+  // other failure) must throw so callers do not cache it as missing for
+  // the rest of the session.
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`请求失败：${response.status}`)
   return response.json() as Promise<T>
 }
 
@@ -246,12 +254,12 @@ function transformValue(clip: TimelineClip, key: string, fallback: number): numb
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function previewTransform(clip: TimelineClip): string {
+function previewTransform(clip: TimelineClip, width: number, height: number): string {
   const positionX = transformValue(clip, 'position_x', 0)
   const positionY = transformValue(clip, 'position_y', 0)
   const scale = transformValue(clip, 'scale', 1)
   const rotation = transformValue(clip, 'rotation', 0)
-  return `translate(${positionX}px, ${positionY}px) scale(${scale}) rotate(${rotation}deg)`
+  return `translate(${(100 * positionX / width).toFixed(6)}%, ${(100 * positionY / height).toFixed(6)}%) scale(${scale}) rotate(${rotation}deg)`
 }
 
 function sourceDisplayName(clip: TimelineClip, media: MediaReference | null | undefined): string {
@@ -439,6 +447,7 @@ function renderWorkspace(
     error: string | null
   },
   handlers: {
+    retryCandidates: () => void
     toggleFilter: () => void
     toggleLock: (clip: TimelineClip) => void
     rematch: (ids: string[]) => void
@@ -527,9 +536,12 @@ function renderWorkspace(
     const missing = state.mediaResolutionBySource.get(clip.source_id) === null
     const reasons = { source: '原素材兜底', reuse: '复用镜头', generic: '通用画面', related: '弱匹配', rematched: '已重配' }
     const reason = missing ? '缺少素材' : clip.review_reason ? reasons[clip.review_reason] : ''
-    return { clip, index, reason }
+    return { clip, index, reason, missing }
   })
-  const pending = rows.filter(row => row.reason && !row.clip.locked)
+  // '已重配' is a resolved state, not pending review: counting it would keep
+  // the queue from shrinking and batch rematch would redo finished shots.
+  const pending = rows.filter(row => row.reason && !row.clip.locked
+    && (row.missing || row.clip.review_reason !== 'rematched'))
   const title = el('h2', undefined, '镜头审片')
   const count = el('small', undefined, String(clips.filter(c => c.locked).length) + ' / ' + clips.length + ' 已锁定')
   title.append(count)
@@ -589,6 +601,13 @@ function renderWorkspace(
     candidatesPanel.append(el('div', 'finecut-empty', '正在读取当前句候选…'))
   } else {
     const visible = (state.candidates?.items ?? []).filter(visibleCandidate)
+    if (visible.some(item => state.mediaById[item.media_id] === null)) {
+      const retry = el('button', 'finecut-action', '重试不可用素材')
+      retry.type = 'button'
+      retry.dataset.retryCandidates = 'true'
+      retry.addEventListener('click', handlers.retryCandidates)
+      candidatesPanel.append(retry)
+    }
     NORMAL_LEVELS.forEach((level) => candidatesPanel.append(
       candidateSection(
         level,
@@ -654,7 +673,15 @@ function renderWorkspace(
     video.defaultMuted = true
     video.preload = 'metadata'
     video.style.opacity = String(activePreviewClip.opacity)
-    video.style.transform = previewTransform(activePreviewClip)
+    const { width, height } = state.timeline
+    const canvas = el('div', 'finecut-preview-canvas')
+    canvas.style.width = `min(100%, ${260 * width / height}px)`
+    canvas.style.aspectRatio = `${width} / ${height}`
+    canvas.style.overflow = 'hidden'
+    canvas.style.background = '#000'
+    video.style.height = '100%'
+    video.style.objectFit = 'contain'
+    video.style.transform = previewTransform(activePreviewClip, width, height)
     video.setAttribute(
       'src',
       `/api/v1/videos/${encodeURIComponent(state.previewMedia.media_id)}/source-media`,
@@ -662,7 +689,8 @@ function renderWorkspace(
     video.addEventListener('loadedmetadata', () => handlers.previewLoadedMetadata(video))
     video.addEventListener('timeupdate', () => handlers.previewTimeUpdate(video))
     video.addEventListener('error', () => handlers.previewError(video))
-    preview.append(video)
+    canvas.append(video)
+    preview.append(canvas)
 
     const controls = el('div', 'finecut-preview-controls')
     const play = el('button', 'finecut-action', '播放')
@@ -1153,6 +1181,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
   let draggedCandidate: CandidateItem | null = null
   let previewRequestSerial = 0
   let savedTimeline: TimelineDocument | null = null
+  let lastReportedDirty = false
   const mediaResolutionCache = new Map<string, MediaReference | null>()
   const mediaResolutionInFlight = new Map<string, Promise<MediaReference | null>>()
   const thumbnailFailures = new Set<string>()
@@ -1183,6 +1212,21 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     error: null as string | null,
   }
 
+  const reportDirty = () => {
+    const dirty = state.timeline !== savedTimeline
+    if (dirty === lastReportedDirty) return
+    lastReportedDirty = dirty
+    options.onDirtyChange?.(dirty)
+  }
+
+  // The version sent on save is the last version the server confirmed,
+  // not state.timeline.version: undo/redo restore older document objects
+  // whose version predates the last save and would false-conflict.
+  const timelineForSave = (): TimelineDocument | null =>
+    state.timeline == null
+      ? null
+      : { ...state.timeline, version: savedTimeline?.version ?? state.timeline.version }
+
   const currentPreviewVideo = (): HTMLVideoElement | null =>
     root.querySelector<HTMLVideoElement>('[data-finecut-preview-video]')
 
@@ -1198,9 +1242,11 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     const request = requestOptionalJson<MediaReference>(
       `/api/v1/finecut/plans/${encodeURIComponent(options.planId)}/media-resolution/${encodeURIComponent(sourceId)}`,
     ).then((media) => {
+      // Success and definite-404 (null) are cached; failures are not, so
+      // the next render/preview retries instead of showing 缺少素材 forever.
       mediaResolutionCache.set(sourceId, media)
       return media
-    }).finally(() => {
+    }).catch(() => null).finally(() => {
       mediaResolutionInFlight.delete(sourceId)
     })
     mediaResolutionInFlight.set(sourceId, request)
@@ -1258,6 +1304,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
 
   const render = () => {
     if (destroyed) return
+    reportDirty()
     const oldList = root.querySelector('.review-list')
     const oldTop = oldList?.scrollTop ?? 0
     const oldSelected = oldList?.querySelector<HTMLElement>('[aria-pressed=true]')?.dataset.reviewId
@@ -1300,6 +1347,9 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         state.future = []
         state.notice = target.locked ? '已锁定，保存后生效' : '已解锁，保存后生效'
         render()
+      },
+      retryCandidates: () => {
+        if (state.selectedContextId) void loadCandidates(state.selectedContextId)
       },
       rematch: ids => { void rematch(ids) },
       selectSegment: (segment) => {
@@ -1523,10 +1573,15 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
           const video = currentPreviewVideo()
           if (video) void video.play().catch(() => undefined)
         }
-      } else if (state.previewStatus === 'resolving' && resume) {
-        state.previewResumeOnLoad = true
+        return
       }
-      return
+      if (state.previewStatus === 'resolving') {
+        if (resume) state.previewResumeOnLoad = true
+        return
+      }
+      // 'unresolved' falls through and retries: a transient failure is
+      // not cached, while a definite 404 is served from cache, so this
+      // cannot turn into a fetch loop.
     }
 
     const requestId = ++previewRequestSerial
@@ -1736,7 +1791,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     try {
       const saved = await requestJson<TimelineDocument>(
         `/api/v1/finecut/plans/${encodeURIComponent(options.planId)}/timeline`,
-        { method: 'PUT', body: JSON.stringify(state.timeline) },
+        { method: 'PUT', body: JSON.stringify(timelineForSave()) },
       )
       if (destroyed) return
       state.timeline = savedTimeline = saved
@@ -1746,6 +1801,9 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
       })
       if (destroyed) return
       state.notice = '剪映草稿已导出：' + artifact.output_path
+      if (artifact.warnings?.length) {
+        state.notice += '。以下效果未导出：' + artifact.warnings.join('；')
+      }
     } catch (error) {
       if (!destroyed) {
         const reason = error instanceof Error ? `：${error.message}` : ''
@@ -1768,13 +1826,19 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
     try {
       const saved = await requestJson<TimelineDocument>(
         `/api/v1/finecut/plans/${encodeURIComponent(options.planId)}/timeline`,
-        { method: 'PUT', body: JSON.stringify(state.timeline) },
+        { method: 'PUT', body: JSON.stringify(timelineForSave()) },
       )
       if (destroyed) return
       state.timeline = savedTimeline = saved
       state.notice = '已保存'
-    } catch {
-      if (!destroyed) state.notice = '保存失败'
+    } catch (error) {
+      // A 409 here means another window saved first; surface the server
+      // message so the user knows to refresh instead of retrying blindly.
+      if (!destroyed) {
+        state.notice = error instanceof Error && error.message
+          ? `保存失败：${error.message}`
+          : '保存失败'
+      }
     } finally {
       if (!destroyed) {
         state.saving = false
@@ -1844,7 +1908,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         mediaId,
         await requestOptionalJson<MediaReference>(
           `/api/v1/finecut/media/${encodeURIComponent(mediaId)}`,
-        ),
+        ).catch(() => null),
       ] as const))
       if (destroyed || state.selectedContextId !== contextId) return
       mediaEntries.forEach(([mediaId, media]) => {
@@ -1914,6 +1978,10 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
 
   return () => {
     destroyed = true
+    if (lastReportedDirty) {
+      lastReportedDirty = false
+      options.onDirtyChange?.(false)
+    }
     previewRequestSerial += 1
     window.removeEventListener('beforeunload', warnBeforeUnload)
     root.removeEventListener('keydown', handleKeyboardShortcut)

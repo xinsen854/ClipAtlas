@@ -200,3 +200,51 @@ def test_bailian_environment_remains_authoritative_without_saved_settings(tmp_pa
     assert snapshot.bailian_base_url.source == "environment"
     assert environment["CLIPATLAS_BAILIAN_API_KEY"] == "env-bailian-key"
     assert environment["CLIPATLAS_BAILIAN_BASE_URL"] == "https://env.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+
+
+def test_concurrent_updates_from_two_instances_do_not_drop_fields(tmp_path: Path) -> None:
+    import threading
+
+    path = tmp_path / "settings.json"
+    stores = [SettingsStore(path, environment={}) for _ in range(2)]
+    patches = [
+        SettingsPatch(qwen_default_model="model-a"),
+        SettingsPatch(embedding_model="embed-b"),
+    ]
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def save(store: SettingsStore, patch: SettingsPatch) -> None:
+        try:
+            barrier.wait(timeout=10)
+            for _ in range(20):
+                store.update(patch)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=save, args=(s, p)) for s, p in zip(stores, patches)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert not errors
+    persisted = stores[0].read_persisted()
+    assert persisted.qwen_default_model == "model-a"
+    assert persisted.embedding_model == "embed-b"
+
+
+def test_update_fsyncs_before_replace(tmp_path: Path, monkeypatch) -> None:
+    import clipatlas.settings.store as store_module
+
+    calls: list[int] = []
+    real_fsync = store_module.os.fsync
+    monkeypatch.setattr(
+        store_module.os, "fsync", lambda fd: (calls.append(fd), real_fsync(fd))[1])
+
+    store = SettingsStore(tmp_path / "settings.json", environment={})
+    store.update(SettingsPatch(qwen_default_model="model-a"))
+
+    assert calls, "settings write must fsync the temp file before replacing"
+    assert json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))[
+        "qwen_default_model"] == "model-a"

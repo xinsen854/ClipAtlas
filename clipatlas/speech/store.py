@@ -113,6 +113,16 @@ class NarrationStore:
             ).fetchone()
         return NarrationBatch.model_validate_json(row[0]) if row is not None else None
 
+    def batch_for_plan(self, project_id: UUID, plan_id: UUID) -> NarrationBatch | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT b.payload_json FROM narration_batches AS b "
+                "WHERE b.project_id=? AND EXISTS (SELECT 1 FROM json_each(b.payload_json, '$.entries') e "
+                "WHERE json_extract(e.value, '$.plan_id')=?) ORDER BY b.created_at DESC LIMIT 1",
+                (str(project_id), str(plan_id)),
+            ).fetchone()
+        return NarrationBatch.model_validate_json(row[0]) if row else None
+
     def list_batches(self, project_id: UUID, *, limit: int = 20, offset: int = 0) -> list[BatchSummary]:
         with self._connect() as connection:
             rows = connection.execute(

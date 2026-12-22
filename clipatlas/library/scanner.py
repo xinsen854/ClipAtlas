@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from clipatlas.library.fingerprint import canonicalize_path, fast_fingerprint
@@ -27,6 +28,12 @@ class LocalFolderScanner:
         root_path = canonicalize_path(Path(root.path))
         known_items = self._known_items(root)
 
+        try:
+            root_path.stat()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return ScanReport(skipped=1)
         if not root_path.is_dir():
             missing = 0
             for item in known_items:
@@ -35,32 +42,48 @@ class LocalFolderScanner:
                     missing += 1
             return ScanReport(missing=missing)
 
-        candidates = root_path.rglob("*") if root.recursive else root_path.iterdir()
         observed: set[str] = set()
         discovered = 0
         changed = 0
-        unchanged = 0
+        unchanged = skipped = 0
 
-        for candidate in candidates:
-            if candidate.is_symlink() or not candidate.is_file():
-                continue
-            if candidate.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
-                continue
+        def on_error(exc: OSError) -> None:
+            nonlocal skipped
+            skipped += 1
 
-            resolved = canonicalize_path(candidate)
-            if not resolved.is_relative_to(root_path):
-                continue
+        def candidates():
+            for folder, dirs, files in root_path.walk(on_error=on_error):
+                if not root.recursive:
+                    dirs.clear()
+                else:
+                    dirs[:] = [name for name in dirs if not (folder / name).is_junction()]
+                for name in files:
+                    yield folder / name
 
-            stat = resolved.stat()
-            fingerprint = fast_fingerprint(resolved, stat.st_size, stat.st_mtime_ns)
-            outcome = self._store.save_observation(
-                root_id=root.id,
-                source_path=resolved,
-                size_bytes=stat.st_size,
-                mtime_ns=stat.st_mtime_ns,
-                fingerprint=fingerprint,
-            )
-            observed.add(str(resolved))
+        for candidate in candidates():
+            try:
+                if candidate.is_symlink() or not candidate.is_file():
+                    continue
+                if candidate.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
+                    continue
+
+                resolved = canonicalize_path(candidate)
+                if not resolved.is_relative_to(root_path):
+                    continue
+
+                stat = resolved.stat()
+                fingerprint = fast_fingerprint(resolved, stat.st_size, stat.st_mtime_ns)
+                outcome = self._store.save_observation(
+                    root_id=root.id,
+                    source_path=resolved,
+                    size_bytes=stat.st_size,
+                    mtime_ns=stat.st_mtime_ns,
+                    fingerprint=fingerprint,
+                )
+                observed.add(str(resolved))
+            except (OSError, sqlite3.OperationalError):
+                skipped += 1
+                continue
 
             if outcome == "discovered":
                 discovered += 1
@@ -72,7 +95,8 @@ class LocalFolderScanner:
                 raise RuntimeError(f"unknown library observation outcome: {outcome}")
 
         missing = 0
-        for item in known_items:
+        # A partial scan is not evidence that an unobserved file was deleted.
+        for item in ([] if skipped else known_items):
             if item.source_path not in observed and item.status is not LibraryItemStatus.MISSING:
                 self._store.mark_missing(item.id)
                 missing += 1
@@ -81,11 +105,14 @@ class LocalFolderScanner:
             discovered=discovered,
             changed=changed,
             missing=missing,
-            unchanged=unchanged,
+            unchanged=unchanged, skipped=skipped,
         )
 
     def scan_all(self) -> ScanReport:
         total = ScanReport()
         for root in self._store.list_roots(enabled_only=True):
-            total = total.add(self.scan_root(root))
+            try:
+                total = total.add(self.scan_root(root))
+            except (OSError, sqlite3.OperationalError):
+                total = total.add(ScanReport(skipped=1))
         return total

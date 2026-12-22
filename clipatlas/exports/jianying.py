@@ -1,7 +1,10 @@
+from collections.abc import Sequence
 from fractions import Fraction
+from tempfile import TemporaryDirectory
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
+from math import isfinite
 from pathlib import Path, PureWindowsPath
 from re import compile as _compile_re
 from urllib.parse import unquote, urlparse
@@ -224,6 +227,91 @@ def _required_positive_int(metadata: dict[str, object], key: str) -> int:
     return value
 
 
+def _metadata_dict(value: object) -> dict[str, object]:
+    try:
+        return dict(value) if value is not None else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _finite_float(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if isfinite(number) else None
+
+
+def _clip_effects(
+    clip: otio.schema.Clip,
+    *,
+    label: str,
+    canvas_width: int,
+    canvas_height: int,
+    warnings: list[str],
+) -> tuple[float, dict[str, float] | None]:
+    """Map Studio clip effects from OTIO metadata onto a Jianying segment.
+
+    Returns (volume, ClipSettings kwargs or None). Clips without FineCut
+    metadata keep the legacy behaviour (source muted under the narration).
+    Anything that cannot be represented is appended to ``warnings`` instead
+    of being silently dropped.
+    """
+    finecut = _metadata_dict(_metadata_dict(clip.metadata.get("clipatlas")).get("finecut"))
+    if not finecut:
+        return 0.0, None
+
+    volume = _finite_float(finecut.get("volume"))
+    if volume is None or volume < 0:
+        if "volume" in finecut:
+            warnings.append(f"{label}：音量值无效，已按静音导出")
+        volume = 0.0
+
+    opacity = _finite_float(finecut.get("opacity"))
+    if opacity is None:
+        if "opacity" in finecut:
+            warnings.append(f"{label}：透明度值无效，已按不透明导出")
+        opacity = 1.0
+    elif not 0.0 <= opacity <= 1.0:
+        warnings.append(f"{label}：透明度 {opacity} 超出 0-1，已钳制")
+        opacity = min(max(opacity, 0.0), 1.0)
+
+    transform = _metadata_dict(finecut.get("transform"))
+    known = {"position_x", "position_y", "scale", "rotation"}
+    for key in sorted(set(transform) - known):
+        warnings.append(f"{label}：变换 {key} 不支持导出到剪映，已忽略")
+
+    def _transform_value(key: str, fallback: float) -> float:
+        value = _finite_float(transform.get(key))
+        if value is None:
+            if key in transform:
+                warnings.append(f"{label}：变换 {key} 值无效，已按默认值导出")
+            return fallback
+        return value
+
+    scale = _transform_value("scale", 1.0)
+    if scale <= 0:
+        warnings.append(f"{label}：缩放 {scale} 无效，已按 1.0 导出")
+        scale = 1.0
+    # Studio positions are pixels (CSS translate, +y down) on the document
+    # canvas; Jianying transform units are half-canvas with +y up.
+    clip_settings = {
+        "alpha": opacity,
+        "rotation": _transform_value("rotation", 0.0),
+        "scale_x": scale,
+        "scale_y": scale,
+        "transform_x": _transform_value("position_x", 0.0) / (canvas_width / 2),
+        "transform_y": -_transform_value("position_y", 0.0) / (canvas_height / 2),
+    }
+
+    effects = finecut.get("effects")
+    # OTIO metadata sequences are AnyVector, not list.
+    if isinstance(effects, Sequence) and not isinstance(effects, str) and effects:
+        warnings.append(
+            f"{label}：{len(effects)} 个 Studio 特效不支持导出到剪映，已忽略"
+        )
+    return volume, clip_settings
+
+
 def _media_path(clip: otio.schema.Clip) -> Path:
     target_url = getattr(clip.media_reference, "target_url", None)
     if not isinstance(target_url, str):
@@ -276,44 +364,100 @@ class PyJianYingDraftBackend:
         audio_tracks = list(timeline.audio_tracks())
         if len(video_tracks) != 1 or not video_tracks[0]:
             raise JianyingWriteError("Jianying export requires one non-empty video track")
-        if len(audio_tracks) != 1 or len(audio_tracks[0]) != 1:
+        if len(audio_tracks) != 1 or not audio_tracks[0]:
             raise JianyingWriteError("Jianying export requires one narration audio clip")
 
-        video_entries: list[tuple[Path, int, int, int]] = []
+        total_duration_us = total_duration_ms * 1000
+
+        # Studio trim/delete leaves OTIO Gaps where material was removed.
+        # A gap advances the timeline cursor without placing a segment
+        # (black/silence in the draft), matching what OTIO export shows.
+        finecut_meta = _metadata_dict(metadata.get("finecut"))
+        canvas_width = finecut_meta.get("width")
+        canvas_height = finecut_meta.get("height")
+        warnings: list[str] = []
+        video_entries: list[tuple[Path, int, int, int, float, dict[str, float] | None]] = []
         target_start_us = 0
         for item in video_tracks[0]:
+            if isinstance(item, otio.schema.Gap):
+                if item.source_range is None:
+                    raise JianyingTimeError("Jianying video gap is missing source range")
+                target_start_us += _otio_time_to_us(item.source_range.duration)
+                continue
             if not isinstance(item, otio.schema.Clip):
-                raise JianyingWriteError("Jianying V0.1 video track supports clips only")
+                raise JianyingWriteError("Jianying video track supports clips and gaps only")
             source_range = item.source_range
             if source_range is None:
                 raise JianyingTimeError("Jianying video clip is missing source range")
             source_start_us = _otio_time_to_us(source_range.start_time)
             duration_us = _otio_time_to_us(source_range.duration)
-            video_entries.append((_media_path(item), target_start_us, source_start_us, duration_us))
+            volume, clip_settings = _clip_effects(
+                item,
+                label=f"镜头 {len(video_entries) + 1}（{target_start_us / 1_000_000:.2f} 秒）",
+                canvas_width=(
+                    canvas_width
+                    if isinstance(canvas_width, int) and canvas_width > 0
+                    else settings.width
+                ),
+                canvas_height=(
+                    canvas_height
+                    if isinstance(canvas_height, int) and canvas_height > 0
+                    else settings.height
+                ),
+                warnings=warnings,
+            )
+            video_entries.append(
+                (
+                    _media_path(item),
+                    target_start_us,
+                    source_start_us,
+                    duration_us,
+                    volume,
+                    clip_settings,
+                )
+            )
             target_start_us += duration_us
 
-        total_duration_us = total_duration_ms * 1000
-        if target_start_us != total_duration_us:
-            raise JianyingTimeError("Jianying video duration does not match OTIO total duration")
+        if not video_entries:
+            raise JianyingWriteError("Jianying export requires at least one video clip")
+        if target_start_us > total_duration_us:
+            raise JianyingTimeError("Jianying video duration exceeds OTIO total duration")
+        # Video ending before the total (deleted last clip, narration
+        # longer than the document) is a trailing gap: allowed, the draft
+        # simply has no segment there.
 
-        narration_item = audio_tracks[0][0]
-        if not isinstance(narration_item, otio.schema.Clip):
-            raise JianyingWriteError("Jianying narration track supports a clip only")
+        narration_item: otio.schema.Clip | None = None
+        narration_start_us = 0
+        for item in audio_tracks[0]:
+            if isinstance(item, otio.schema.Gap):
+                if item.source_range is None:
+                    raise JianyingTimeError("Jianying narration gap is missing source range")
+                narration_start_us += _otio_time_to_us(item.source_range.duration)
+                continue
+            if not isinstance(item, otio.schema.Clip) or narration_item is not None:
+                raise JianyingWriteError("Jianying narration track supports one clip only")
+            narration_item = item
+        if narration_item is None:
+            raise JianyingWriteError("Jianying export requires one narration audio clip")
         narration_range = narration_item.source_range
         if narration_range is None:
             raise JianyingTimeError("Jianying narration clip is missing source range")
         narration_source_start_us = _otio_time_to_us(narration_range.start_time)
         narration_duration_us = _otio_time_to_us(narration_range.duration)
-        if narration_duration_us != total_duration_us:
-            raise JianyingTimeError("Jianying narration duration does not match OTIO total duration")
+        if narration_start_us + narration_duration_us > total_duration_us:
+            raise JianyingTimeError("Jianying narration duration exceeds OTIO total duration")
+        # Narration shorter than the total is padded with silence by
+        # placing no segment after it, instead of failing the export.
         narration_path = _media_path(narration_item)
 
         draft_root = settings.draft_root.expanduser().resolve()
+        stage = None
         try:
             draft_root.mkdir(parents=True, exist_ok=True)
-            folder = draft.DraftFolder(str(draft_root))
+            stage = TemporaryDirectory(dir=draft_root, prefix=".clipatlas-")
+            folder = draft.DraftFolder(stage.name)
             script = folder.create_draft(
-                draft_name,
+                "draft",
                 settings.width,
                 settings.height,
                 allow_replace=False,
@@ -333,15 +477,19 @@ class PyJianYingDraftBackend:
                 if len(layout_hint["lines"]) > 1 and layout_hint["sub_size"]:
                     track_specs.append(draft.TrackSpec(draft.TrackType.text, "title_sub"))
             script.append_tracks(track_specs)
-            for path, target_start, source_start, duration in video_entries:
+            for path, target_start, source_start, duration, volume, clip_settings in video_entries:
                 target_range = draft.Timerange(target_start, duration)
+                segment_clip_settings = (
+                    draft.ClipSettings(**clip_settings) if clip_settings is not None else None
+                )
                 try:
                     source_range = draft.Timerange(source_start, duration)
                     segment = draft.VideoSegment(
                         str(path),
                         target_range,
                         source_timerange=source_range,
-                        volume=0.0,
+                        volume=volume,
+                        clip_settings=segment_clip_settings,
                     )
                 except ValueError as exc:
                     # Catalog ranges may overrun a source file by a few ms; clamp the
@@ -357,13 +505,14 @@ class PyJianYingDraftBackend:
                         str(path),
                         target_range,
                         source_timerange=draft.Timerange(source_start, source_end - source_start),
-                        volume=0.0,
+                        volume=volume,
+                        clip_settings=segment_clip_settings,
                     )
                 script.add_segment(segment, "main_video")
 
             narration_segment = draft.AudioSegment(
                 str(narration_path),
-                draft.Timerange(0, narration_duration_us),
+                draft.Timerange(narration_start_us, narration_duration_us),
                 source_timerange=draft.Timerange(
                     narration_source_start_us,
                     narration_duration_us,
@@ -410,6 +559,23 @@ class PyJianYingDraftBackend:
                     total_duration_us=total_duration_us,
                 )
             script.save()
+            # Publish only a complete project. Never overwrite an editor's old draft.
+            source = Path(stage.name) / "draft"
+            for index in range(1, 10001):
+                name = draft_name if index == 1 else f"{draft_name}-{index}"
+                target = draft_root / name
+                if target.exists() or target.is_symlink():
+                    continue
+                try:
+                    source.rename(target)
+                except OSError:
+                    if target.exists():
+                        continue
+                    raise
+                draft_name = name
+                break
+            else:
+                raise FileExistsError(draft_name)
         except FileExistsError as exc:
             raise JianyingConfigurationError(
                 "Draft already exists; choose a different draft name"
@@ -420,6 +586,10 @@ class PyJianYingDraftBackend:
             raise
         except Exception as exc:
             raise JianyingWriteError(f"failed to create Jianying draft: {exc}") from exc
+
+        finally:
+            if stage is not None:
+                stage.cleanup()
 
         try:
             backend_version = package_version("pyJianYingDraft")
@@ -436,6 +606,7 @@ class PyJianYingDraftBackend:
             backend_name=self.name,
             backend_version=backend_version,
             total_duration_ms=total_duration_ms,
+            warnings=warnings,
         )
 
 

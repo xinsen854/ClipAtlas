@@ -4,11 +4,11 @@
 
 ## 选安装包
 
-从 [GitHub Releases](https://github.com/xinsen854/ClipAtlas/releases/latest) 的 **Assets** 下载。下表以 1.3.0 为例。升级前先退出程序，备份 `data` 和单独存放的素材、缓存。
+从 [GitHub Releases](https://github.com/xinsen854/ClipAtlas/releases/latest) 的 **Assets** 下载。下表以 1.3.1 为例。升级前先退出程序，备份 `data` 和单独存放的素材、缓存。
 
 | 这台电脑用来做什么 | 安装什么 |
 | --- | --- |
-| 自己建库、编导、剪辑 | `ClipAtlasSetup-v1.3.0.exe` |
+| 自己建库、编导、剪辑 | `ClipAtlasSetup-v1.3.1.exe` |
 | 建库并共享给同事 | 主工作台 **加装** `ClipAtlasSearchSetup.exe`，启用共享端 |
 | 只查团队素材库 | 只装 `ClipAtlasSearchSetup.exe`，用搜索客户端 |
 

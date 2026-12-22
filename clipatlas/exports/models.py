@@ -105,4 +105,7 @@ class JianyingDraftArtifact(BaseModel):
     backend_name: str = Field(min_length=1)
     backend_version: str = Field(min_length=1)
     total_duration_ms: int = Field(gt=0)
+    # Studio effects that could not be represented in the draft, so the
+    # export never silently drops them.
+    warnings: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)

@@ -3,7 +3,7 @@
 <p align="center"><strong>从整盘素材里找到那几秒，把它剪进可以继续改的时间线。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest"><b>下载 Windows 版</b></a> ·
+  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest"><b>下载 Windows 版 v1.3.1</b></a> ·
   <a href="docs/guide.md">使用教程</a> ·
   <a href="docs/guide.md#lan">局域网部署</a> ·
   <a href="docs/verification/v1.3.0-studio.md">实测记录</a> ·

@@ -147,3 +147,76 @@ async def test_invalid_cache_destination_restores_previous_processing_state(cach
     with pytest.raises(HTTPException):
         await routes.change_cache_location(request,routes.CacheLocationRequest(path=str(occupied),confirm='MOVE_LIBRARY_CACHE'))
     assert calls==['pause','resume'] and (occupied/'keep').exists()
+
+
+def test_repeated_failed_migrations_do_not_accumulate_backups(cache_data,tmp_path,monkeypatch):
+    db,old,settings,_=cache_data
+    def fail(patch):raise OSError('fixture config failure')
+    monkeypatch.setattr(settings,'update',fail)
+    for i in range(3):
+        with pytest.raises(OSError,match='fixture config failure'):
+            move_library_cache(db,old,tmp_path/f'new{i}',settings)
+    assert not list(tmp_path.glob('*.bak-*'))
+    assert (old/'frames'/'a b.jpg').exists()
+
+
+def test_rollback_step_failure_neither_masks_original_nor_skips_rest(cache_data,tmp_path,monkeypatch):
+    import clipatlas.library.cache_location as cache_location
+    db,old,settings,_=cache_data
+    real_update=settings.update
+    calls={'n':0}
+    def update(patch):
+        calls['n']+=1
+        if calls['n']==2:raise OSError('restore settings boom')
+        return real_update(patch)
+    monkeypatch.setattr(settings,'update',update)
+    real_connect=sqlite3.connect
+    class Wrap:
+        def __init__(self,c):self._c=c
+        def __getattr__(self,k):return getattr(self._c,k)
+        def commit(self):raise OSError('commit boom')
+    def connect(*args,**kwargs):
+        connection=real_connect(*args,**kwargs)
+        # Only the migration's own connection passes timeout=10.
+        return Wrap(connection) if kwargs.get('timeout')==10 else connection
+    monkeypatch.setattr(cache_location.sqlite3,'connect',connect)
+    destination=tmp_path/'new'
+    with pytest.raises(OSError,match='commit boom') as caught:
+        move_library_cache(db,old,destination,settings)
+    # A failed restore can leave settings pointing at the new cache.
+    assert destination.exists() and old.exists()
+    with sqlite3.connect(db) as c:
+        assert c.execute('SELECT uri FROM catalog_segment_frames').fetchone()[0]==(old/'frames'/'a b.jpg').as_uri()
+    # Incomplete rollback keeps exactly one backup for manual recovery and
+    # says where it is, instead of silently accumulating protected copies.
+    backups=list(tmp_path.glob('*.bak-cache-move-*'))
+    assert len(backups)==1
+    assert any(str(backups[0]) in note for note in caught.value.__notes__)
+
+def test_cache_settings_failure_after_write(cache_data, tmp_path, monkeypatch):
+    db, old, settings, _ = cache_data
+    original = settings.update
+    def uncertain(patch):
+        original(patch)
+        raise OSError('uncertain write')
+    monkeypatch.setattr(settings, 'update', uncertain)
+    with pytest.raises(OSError, match='uncertain write') as caught:
+        move_library_cache(db, old, tmp_path/'target', settings)
+    assert list(db.parent.glob('*.bak-cache-move-*'))
+    assert caught.value.__notes__
+    assert old.exists()
+
+def test_legacy_sample_root_keeps_originals(cache_data, tmp_path):
+    db, old, settings, _ = cache_data
+    samples = old/'examples-v1'
+    samples.mkdir()
+    (samples/'project.json').write_text('{}')
+    sample = samples/'blue.mp4'
+    sample.write_bytes(b'old sample')
+    lib = LibraryStore(db)
+    root = lib.add_root(samples)
+    lib.save_observation(root.id, sample, 10, 1, 'sample')
+    move_library_cache(db, old, tmp_path/'new', settings)
+    assert sample.read_bytes() == b'old sample'
+    assert lib.get_item_by_path(sample)
+    assert not (tmp_path/'new'/'examples-v1').exists()

@@ -105,3 +105,65 @@ async def test_probe_uses_video_duration_without_trailing_audio(
     }
     probe = MediaProbe(FakeRunner(CommandResult(0, json.dumps(payload), "")))
     assert (await probe.probe(Path("tail.mp4"))).duration_ms == expected_ms
+
+
+@pytest.mark.asyncio
+async def test_probe_skips_attached_pic_cover_stream() -> None:
+    payload = {
+        "format": {"duration": "614.059002"},
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "mjpeg",
+                "width": 500,
+                "height": 500,
+                "avg_frame_rate": "90000/1",
+                "duration": "614.059002",
+                "disposition": {"attached_pic": 1},
+            },
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1280,
+                "height": 720,
+                "avg_frame_rate": "50/1",
+                "duration": "613.980000",
+                "start_time": "0.000000",
+                "disposition": {"attached_pic": 0},
+            },
+            {"codec_type": "audio", "codec_name": "aac", "duration": "614.059002"},
+        ],
+    }
+    probe = MediaProbe(FakeRunner(CommandResult(0, json.dumps(payload), "")))
+
+    result = await probe.probe(Path("cover.mp4"))
+
+    assert result.duration_ms == 613_980
+    assert (result.width, result.height) == (1280, 720)
+    assert result.video_codec == "h264"
+    assert result.fps == pytest.approx(50.0)
+    assert result.has_audio is True
+
+
+@pytest.mark.asyncio
+async def test_probe_does_not_add_timestamp_origin_to_duration() -> None:
+    payload = {
+        "format": {"duration": "12.000000"},
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": 1920,
+                "height": 1080,
+                "avg_frame_rate": "25/1",
+                "duration": "10.000000",
+                "start_time": "1.400000",
+            },
+            {"codec_type": "audio", "codec_name": "aac"},
+        ],
+    }
+    probe = MediaProbe(FakeRunner(CommandResult(0, json.dumps(payload), "")))
+
+    result = await probe.probe(Path("recording.ts"))
+
+    assert result.duration_ms == 10_000

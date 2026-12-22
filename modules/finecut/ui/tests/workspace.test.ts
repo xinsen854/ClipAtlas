@@ -101,6 +101,7 @@ function response(payload: unknown, status = 200): Response {
 }
 
 function installFetch(options: { exportError?: string; initial?: typeof timeline } = {}) {
+  let mediaFailed = false
   let savedTimeline = clone(options.initial ?? timeline)
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -139,7 +140,9 @@ function installFetch(options: { exportError?: string; initial?: typeof timeline
       return response({ media_id: MEDIA_ID, source_uri: 'D:/media/replacement.mp4' })
     }
     if (url.endsWith(`/finecut/media/${UNAVAILABLE_MEDIA_ID}`)) {
-      return response({ detail: 'FineCut media not found' }, 404)
+      if (mediaFailed) return response({ media_id: UNAVAILABLE_MEDIA_ID, source_uri: 'D:/media/back.mp4' })
+      mediaFailed = true
+      return response({ detail: 'Temporary media error' }, 500)
     }
     if (url.endsWith('/finecut/edit/replace') && method === 'POST') {
       const body = JSON.parse(String(init?.body))
@@ -452,6 +455,9 @@ describe('FineCut workspace', () => {
 
     const unavailable = findCard(root, 'UNAVAILABLE')
     expect(unavailable.textContent).toContain('素材不可用')
+    expect(findCard(root, 'DIRECT').draggable).toBe(true)
+    root.querySelector<HTMLButtonElement>('[data-retry-candidates]')!.click()
+    await vi.waitFor(() => expect(findCard(root, 'UNAVAILABLE').draggable).toBe(true))
     const replace = Array.from(unavailable.querySelectorAll<HTMLButtonElement>('button'))
       .find((button) => button.textContent === '替换当前镜头')
     expect(replace?.disabled).toBe(true)
@@ -481,6 +487,33 @@ describe('FineCut workspace', () => {
       expect(calls).toHaveLength(1)
     })
 
+    dispose()
+  })
+
+  it('does not count rematched shots as pending or batch-rematch them again', async () => {
+    const initial = clone(timeline)
+    const rematched = { ...initial.tracks[0].clips[0], review_reason: 'rematched' }
+    const related = { ...rematched, id: 'second', timeline_start_ms: 5000, review_reason: 'related' }
+    initial.tracks[0].clips = [rematched, related]
+    const harness = installFetch({ initial })
+    // Media resolves fine here; a missing file would legitimately stay pending.
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/media-resolution/')
+        ? response({ media_id: MEDIA_ID, source_uri: 'D:/media/a.mp4' })
+        : harness.fetchMock(input, init)))
+    const root = document.createElement('div')
+    document.body.append(root)
+    const dispose = mountFineCut(root, { planId: PLAN_ID })
+    await vi.waitFor(() => expect(root.textContent).toContain('DIRECT'))
+    // Only the related shot is pending; the rematched one is resolved.
+    expect(findButton(root, '只看待确认 · 1')).toBeTruthy()
+    findButton(root, '重配待确认镜头').click()
+    await vi.waitFor(() => {
+      const calls = harness.fetchMock.mock.calls.filter(([input, init]) =>
+        String(input).endsWith('/rematch') && init?.method === 'POST')
+      expect(calls).toHaveLength(1)
+      expect(JSON.parse(String(calls[0][1]?.body)).target_ids).toEqual(['second'])
+    })
     dispose()
   })
 })

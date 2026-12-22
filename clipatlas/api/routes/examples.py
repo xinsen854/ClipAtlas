@@ -26,7 +26,19 @@ async def import_examples(request: Request):
         raise HTTPException(409, '请等待当前素材处理完成后再导入示例')
 
     async def seed():
-        root = (state.library_maintenance.cache_root / 'examples-v1').resolve()
+        root = (state.library_maintenance.db_path.parent / 'examples-v1').resolve()
+        # Existing timelines may point directly into the old sample folder.
+        for registered in state.library_store.list_roots(enabled_only=True):
+            path = Path(registered.path)
+            if path.name != 'examples-v1' or registered.project_id is None:
+                continue
+            try:
+                data = json.loads((path / 'project.json').read_text(encoding='utf-8'))
+                if UUID(str(data['project_id'])) == registered.project_id:
+                    root = path
+                    break
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
         root.mkdir(parents=True, exist_ok=True)
         marker = root / 'project.json'
         project = None
@@ -45,6 +57,8 @@ async def import_examples(request: Request):
         library_root = state.library_store.add_root(root, project_id=project.id)
         state.library_scanner.scan_root(library_root)
         for item in state.library_store.list_items(root_id=library_root.id):
+            if Path(item.source_path).name not in DESCRIPTIONS:
+                continue
             if item.status == LibraryItemStatus.COMPLETED:
                 continue
             claimed = state.library_store.claim_item(item.id)

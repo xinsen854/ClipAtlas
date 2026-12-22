@@ -4,11 +4,11 @@
 
 ## Choose an installer
 
-Open **Assets** on the [release page](https://github.com/xinsen854/ClipAtlas/releases/latest). These names are for 1.3.0. Before upgrading, quit the app and back up `data` as well as any media and caches stored elsewhere.
+Open **Assets** on the [release page](https://github.com/xinsen854/ClipAtlas/releases/latest). These names are for 1.3.1. Before upgrading, quit the app and back up `data` as well as any media and caches stored elsewhere.
 
 | What will this PC do? | Install |
 | --- | --- |
-| Index and edit on one PC | `ClipAtlasSetup-v1.3.0.exe` |
+| Index and edit on one PC | `ClipAtlasSetup-v1.3.1.exe` |
 | Index footage and share the library | Studio **plus** `ClipAtlasSearchSetup.exe` with the host option |
 | Search a teammate’s library | Only `ClipAtlasSearchSetup.exe` in client mode |
 

@@ -61,6 +61,9 @@ class LibraryStore:
                 CREATE INDEX IF NOT EXISTS idx_library_items_status_created
                 ON library_items(status, created_at);
 
+                CREATE INDEX IF NOT EXISTS idx_library_items_video_id
+                ON library_items(video_id);
+
                 CREATE TABLE IF NOT EXISTS library_metadata (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -159,8 +162,11 @@ class LibraryStore:
             if existing is not None:
                 # 旧遗留根（project_id 为空）在某项目下重新添加时回填归属。
                 legacy = existing["project_id"] if "project_id" in existing.keys() else None
+                if not existing["enabled"]:
+                    connection.execute("UPDATE library_roots SET enabled=1 WHERE id=?", (existing["id"],))
                 if project_id is not None and not legacy:
                     self._assign_root_project(connection, existing["id"], project_id)
+                if not existing["enabled"] or (project_id is not None and not legacy):
                     existing = connection.execute(
                         "SELECT * FROM library_roots WHERE id = ?",
                         (existing["id"],),
@@ -223,6 +229,22 @@ class LibraryStore:
                 (str(canonical),),
             ).fetchone()
         return self._item_from_row(row) if row is not None else None
+
+    def get_items_by_video_ids(self, video_ids: set[UUID]) -> list[LibraryItem]:
+        if not video_ids:
+            return []
+        keys = sorted(map(str, video_ids))
+        items = []
+        with self._connect() as connection:
+            for start in range(0, len(keys), 800):
+                batch = keys[start:start + 800]
+                placeholders = ",".join("?" for _ in batch)
+                rows = connection.execute(
+                    f"SELECT * FROM library_items WHERE video_id IN ({placeholders}) "
+                    "ORDER BY created_at, id", batch,
+                )
+                items.extend(self._item_from_row(row) for row in rows)
+        return items
 
     def get_item(self, item_id: UUID) -> LibraryItem | None:
         with self._connect() as connection:
@@ -382,7 +404,7 @@ class LibraryStore:
             row = connection.execute(
                 """
                 SELECT * FROM library_items
-                WHERE status = ?
+                WHERE status = ? AND root_id IN (SELECT id FROM library_roots WHERE enabled=1)
                 ORDER BY created_at, id
                 LIMIT 1
                 """,

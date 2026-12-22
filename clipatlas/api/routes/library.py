@@ -51,12 +51,15 @@ class CacheLocationResponse(BaseModel):
 
 class PruneRequest(BaseModel):
     confirm: Literal["PRUNE_LIBRARY_BACKUPS"]
+    # Explicit opt-in to also clear protected (crash-leftover / legacy)
+    # snapshots, which rotation and ordinary manual cleanup never touch.
+    include_protected: bool = False
 
 
 @router.post("/backups/prune", response_model=BackupInfo)
 def prune_backups(request: Request, body: PruneRequest) -> BackupInfo:
     db = cast(LibraryMaintenance, request.app.state.library_maintenance).db_path
-    warning = prune(db)
+    warning = prune(db, include_protected=body.include_protected)
     result = backup_info(db)
     result.warning = warning or result.warning
     return result
@@ -98,7 +101,10 @@ async def change_cache_location(request: Request, body: CacheLocationRequest) ->
         try:
             return await drain_on_cancel(migrate())
         except (ValueError, OSError, sqlite3.Error) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            notes = getattr(exc, "__notes__", [])
+            if notes:
+                request.app.state.cache_restart_required = True
+            raise HTTPException(status_code=409, detail="；".join([str(exc), *notes])) from exc
         finally:
             if not was_paused and not getattr(request.app.state, 'cache_restart_required', False):
                 supervisor.resume()

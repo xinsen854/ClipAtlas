@@ -117,26 +117,107 @@ class SequentialLibraryWorker:
         self,
         item: LibraryItem,
         on_stage: Callable[[LibraryItemStatus], None],
+        *,
+        force_reanalyze: bool = False,
     ) -> IngestedVideo:
+        checkpoint_video_id: UUID | None = None
         if self._catalog is not None and self._checkpoints is not None:
-            video_id = self._checkpoints.get_video_id(item.id, item.fingerprint)
-            if video_id is not None:
-                prepared = self._catalog.get_ingested_video(video_id)
+            checkpoint_video_id = self._checkpoints.get_video_id(
+                item.id, item.fingerprint
+            )
+            if checkpoint_video_id is not None and not force_reanalyze:
+                prepared = self._catalog.get_ingested_video(checkpoint_video_id)
                 if prepared is not None:
                     return prepared
 
+        # Explicit reparse must re-probe: the checkpointed duration may be
+        # stale (e.g. indexed before trailing audio was excluded from the
+        # video duration), and returning it would make "重新解析" a no-op
+        # for exactly the fix it is supposed to apply.
         prepared = await self._processor.prepare(
             item_id=item.id,
             source_path=Path(item.source_path),
             on_stage=on_stage,
         )
+        existing_video_id = checkpoint_video_id or (
+            item.video_id if force_reanalyze else None
+        )
+        previous = (self._catalog.get_ingested_video(existing_video_id)
+                    if self._catalog and existing_video_id is not None else None)
+        fresh_ids = {s.id for s in prepared.segments}
+        if existing_video_id is not None and prepared.video.id != existing_video_id:
+            prepared = self._reuse_existing_ids(prepared, existing_video_id)
         if self._catalog is not None:
             root = self._store.get_root(item.root_id)
             item_project = root.project_id if root is not None else None
-            self._catalog.save_prepared_video(prepared, project_id=item_project)
+            cleanup = getattr(self._processor, "discard_frames", None)
+            try:
+                self._catalog.save_prepared_video(prepared, project_id=item_project)
+            except Exception:
+                if cleanup and self._catalog.get_ingested_video(prepared.video.id) == previous:
+                    cleanup(item.id, fresh_ids - self._frame_ids(previous))
+                raise
+            if previous and cleanup:
+                cleanup(item.id, self._frame_ids(previous) - self._frame_ids(prepared))
         if self._checkpoints is not None:
             self._checkpoints.save(item.id, item.fingerprint, prepared.video.id)
         return prepared
+
+    @staticmethod
+    def _frame_ids(video: IngestedVideo | None) -> set[UUID]:
+        from urllib.parse import urlparse
+        result: set[UUID] = set()
+        if video:
+            for frames in video.frames_by_segment.values():
+                for uri in frames:
+                    try:
+                        result.add(UUID(Path(urlparse(uri).path).parent.name))
+                    except ValueError:
+                        continue
+        return result
+
+    def _reuse_existing_ids(
+        self, prepared: IngestedVideo, existing_video_id: UUID
+    ) -> IngestedVideo:
+        """Keep the original video_id (and unchanged segment ids) on re-probe.
+
+        A fresh prepare mints random ids; saving those would orphan the
+        old catalog record as a duplicate entry. Segments whose time range
+        is unchanged also keep their id so human annotations and embeddings
+        attached to them survive; changed/removed segments get fresh ids
+        and the catalog invalidates the stale rows on save.
+        """
+        old_segments_by_range: dict[tuple[int, int], deque[UUID]] = {}
+        if self._catalog is not None:
+            previous = self._catalog.get_ingested_video(existing_video_id)
+            if previous is not None:
+                for segment in previous.segments:
+                    old_segments_by_range.setdefault(
+                        (segment.start_ms, segment.end_ms), deque()
+                    ).append(segment.id)
+
+        frames_by_segment: dict[UUID, list[str]] = {}
+        segments = []
+        for segment in prepared.segments:
+            reusable = old_segments_by_range.get((segment.start_ms, segment.end_ms))
+            segment_id = reusable.popleft() if reusable else segment.id
+            segments.append(
+                segment.model_copy(
+                    update={"id": segment_id, "video_id": existing_video_id}
+                )
+            )
+            frames_by_segment[segment_id] = prepared.frames_by_segment.get(
+                segment.id, []
+            )
+        return prepared.model_copy(
+            update={
+                "video": prepared.video.model_copy(
+                    update={"id": existing_video_id}
+                ),
+                "segments": segments,
+                "frames_by_segment": frames_by_segment,
+            }
+        )
 
     async def _analyze_and_index_segments(
         self,
@@ -149,53 +230,52 @@ class SequentialLibraryWorker:
 
         # 批注/索引进度：API 调用是大头，段之间并行可显著提速（默认 4 路并发）。
         concurrency = int(os.getenv("CLIPATLAS_ANNOTATION_CONCURRENCY", "8"))
-        sem = asyncio.Semaphore(max(1, concurrency))
+        from clipatlas.concurrency import bounded_map
 
         async def process_segment(segment) -> None:
-            async with sem:
-                should_analyze = self._provider is not None and (
-                    force_reanalyze
-                    or not self._catalog.has_ai_annotation(
-                        segment.id,
-                        provider=self._provider.name,
+            should_analyze = self._provider is not None and (
+                force_reanalyze
+                or not self._catalog.has_ai_annotation(
+                    segment.id,
+                    provider=self._provider.name,
+                )
+            )
+            if should_analyze and self._provider is not None:
+                from clipatlas.providers.evidence_contract import saved_frame_times
+                frame_uris = prepared.frames_by_segment.get(segment.id, [])
+                result = await self._provider.analyze_segment(
+                    AnalyzeSegmentRequest(
+                        video_id=prepared.video.id,
+                        segment_id=segment.id,
+                        start_ms=segment.start_ms,
+                        end_ms=segment.end_ms,
+                        source_uri=prepared.video.source_uri,
+                        frame_uris=frame_uris,
+                        frame_timestamps_ms=saved_frame_times(
+                            frame_uris, segment.id, segment.start_ms, segment.end_ms,
+                        ),
+                        context={"analysis_scope": "segment"},
                     )
                 )
-                if should_analyze and self._provider is not None:
-                    from clipatlas.providers.evidence_contract import saved_frame_times
-                    frame_uris = prepared.frames_by_segment.get(segment.id, [])
-                    result = await self._provider.analyze_segment(
-                        AnalyzeSegmentRequest(
-                            video_id=prepared.video.id,
-                            segment_id=segment.id,
-                            start_ms=segment.start_ms,
-                            end_ms=segment.end_ms,
-                            source_uri=prepared.video.source_uri,
-                            frame_uris=frame_uris,
-                            frame_timestamps_ms=saved_frame_times(
-                                frame_uris, segment.id, segment.start_ms, segment.end_ms,
-                            ),
-                            context={"analysis_scope": "segment"},
-                        )
+                if result.annotation.segment_id != segment.id:
+                    raise ValueError("provider returned annotation for a different segment")
+                annotation = result.annotation
+                if force_reanalyze:
+                    ai_history = self._catalog.list_annotations(
+                        segment.id,
+                        origin=AnnotationOrigin.AI,
                     )
-                    if result.annotation.segment_id != segment.id:
-                        raise ValueError("provider returned annotation for a different segment")
-                    annotation = result.annotation
-                    if force_reanalyze:
-                        ai_history = self._catalog.list_annotations(
-                            segment.id,
-                            origin=AnnotationOrigin.AI,
-                        )
-                        next_revision = max(
-                            (existing.revision for existing in ai_history),
-                            default=0,
-                        ) + 1
-                        annotation = annotation.model_copy(update={"revision": next_revision})
-                    self._catalog.save_annotation(annotation)
+                    next_revision = max(
+                        (existing.revision for existing in ai_history),
+                        default=0,
+                    ) + 1
+                    annotation = annotation.model_copy(update={"revision": next_revision})
+                self._catalog.save_annotation(annotation)
 
-                if self._indexer is not None:
-                    await self._indexer.index_segment(segment.id)
+            if self._indexer is not None:
+                await self._indexer.index_segment(segment.id)
 
-        await asyncio.gather(*(process_segment(seg) for seg in prepared.segments))
+        await bounded_map(prepared.segments, process_segment, concurrency=max(1, concurrency))
 
     async def _process_claimed(
         self,
@@ -209,7 +289,9 @@ class SequentialLibraryWorker:
         started_at = time.monotonic()
         self.processing_started[item.id] = started_at
         try:
-            prepared = await self._load_or_prepare(item, on_stage)
+            prepared = await self._load_or_prepare(
+                item, on_stage, force_reanalyze=force_reanalyze
+            )
             source = Path(item.source_path)
             stages: dict[str, Awaitable[object]] = {}
             if self._video_indexer is not None:

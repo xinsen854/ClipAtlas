@@ -71,3 +71,8 @@ class PublicSettings(BaseModel):
     embedding_api_key_source: SettingSource
     speech_api_key_configured: bool
     speech_api_key_source: SettingSource
+    # Secret fields whose stored blob cannot be decrypted on this machine /
+    # Windows account. They are treated as unconfigured; the UI should ask
+    # the user to re-enter (or clear) them instead of failing to start.
+    configuration_warning: str | None = None
+    unreadable_secret_fields: list[str] = Field(default_factory=list)

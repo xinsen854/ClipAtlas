@@ -22,10 +22,12 @@ export function CacheLocationCard() {
   } })
   const backups = query.data?.backups
   const [confirmPrune, setConfirmPrune] = useState(false)
+  const [confirmPruneProtected, setConfirmPruneProtected] = useState(false)
   const prune = useMutation({
-    mutationFn: () => pruneBackups(),
+    mutationFn: (includeProtected: boolean) => pruneBackups(includeProtected),
     onSettled: async () => {
       setConfirmPrune(false)
+      setConfirmPruneProtected(false)
       await client.invalidateQueries({ queryKey: ['library', 'cache-location'] })
     },
   })
@@ -51,9 +53,15 @@ export function CacheLocationCard() {
         <Typography.Text type="secondary">
           自动管理的数据库备份：{backups.count} / {size(backups.size_bytes)}。迁移和重置各保留最近 3 份。
         </Typography.Text>
-        {backups.protected_count > 0 ? <Typography.Text>不参与清理的旧版或未完成备份：{backups.protected_count}</Typography.Text> : null}
+        {backups.protected_count > 0 ? <Typography.Text>
+          不参与自动清理的旧版或未完成备份：{backups.protected_count}
+          {backups.protected_bytes ? `（${size(backups.protected_bytes)}）` : ''}
+        </Typography.Text> : null}
         <Button disabled={!backups.removable_bytes || move.isPending || restart} loading={prune.isPending}
           onClick={() => setConfirmPrune(true)}>清理旧备份</Button>
+        {backups.protected_count > 0 ? <Button danger disabled={move.isPending || restart}
+          loading={prune.isPending} onClick={() => setConfirmPruneProtected(true)}>
+          清理未完成备份</Button> : null}
         {backups.warning || prune.data?.warning ? <Alert type="warning" message={backups.warning || prune.data?.warning} /> : null}
         {prune.error ? <ErrorBlock error={prune.error} title="清理备份失败" /> : null}
       </> : null}
@@ -63,9 +71,19 @@ export function CacheLocationCard() {
     </Flex>
     <Modal open={confirmPrune} title="清理旧备份" okText="确认清理" cancelText="取消"
       okButtonProps={{ danger: true }} confirmLoading={prune.isPending}
-      onCancel={() => !prune.isPending && setConfirmPrune(false)} onOk={() => prune.mutate()}>
+      onCancel={() => !prune.isPending && setConfirmPrune(false)} onOk={() => prune.mutate(false)}>
       <Typography.Paragraph>仅保留迁移和重置各自最新的一份成功备份。旧版和未完成的备份不受影响。此操作无法撤销。</Typography.Paragraph>
       <Typography.Text>预计释放：{size(backups?.removable_bytes ?? 0)}</Typography.Text>
+    </Modal>
+    <Modal open={confirmPruneProtected} title="清理未完成备份" okText="确认清理" cancelText="取消"
+      okButtonProps={{ danger: true }} confirmLoading={prune.isPending}
+      onCancel={() => !prune.isPending && setConfirmPruneProtected(false)}
+      onOk={() => prune.mutate(true)}>
+      <Typography.Paragraph>
+        这些是迁移或重置中途中断（例如软件被关闭）遗留的整库备份，自动清理不会碰它们。
+        确认当前素材库正常后可删除；如果刚发生过中断且数据异常，请先保留以便恢复。此操作无法撤销。
+      </Typography.Paragraph>
+      <Typography.Text>预计释放：{size(backups?.protected_bytes ?? 0)}</Typography.Text>
     </Modal>
     <Modal open={confirmPath !== null} title="迁移素材缓存目录" okText="确认迁移"
       confirmLoading={move.isPending} closable={!move.isPending} maskClosable={!move.isPending}

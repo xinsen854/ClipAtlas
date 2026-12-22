@@ -22,6 +22,10 @@ from clipatlas.retrieval.models import QueryEmbedding, SegmentEmbedding, VideoCh
 from clipatlas.video.models import IngestedVideo, MediaMetadata
 
 
+def _literal_pattern(keyword: str) -> str:
+    return "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
 class VideoAnnotationStats(BaseModel):
     segments_total: int
     annotated: int
@@ -343,6 +347,11 @@ class CatalogStore:
         video = prepared.video
         metadata = prepared.metadata
         with self._connect() as connection:
+            previous = connection.execute(
+                "SELECT duration_ms FROM catalog_videos WHERE id = ?",
+                (str(video.id),),
+            ).fetchone()
+            previous_duration_ms = previous["duration_ms"] if previous is not None else None
             connection.execute(
                 """
                 INSERT INTO catalog_videos (
@@ -411,6 +420,87 @@ class CatalogStore:
                         """,
                         (str(segment.id), ordinal, uri),
                     )
+            self._invalidate_stale_prepared_rows(
+                connection,
+                video_id=video.id,
+                keep_segment_ids={str(segment.id) for segment in prepared.segments},
+                previous_duration_ms=previous_duration_ms,
+                duration_ms=metadata.duration_ms,
+            )
+
+    @staticmethod
+    def _invalidate_stale_prepared_rows(
+        connection: sqlite3.Connection,
+        *,
+        video_id: UUID,
+        keep_segment_ids: set[str],
+        previous_duration_ms: int | None,
+        duration_ms: int,
+    ) -> None:
+        """Replace semantics for re-preparation of the same video.
+
+        Segments that no longer exist (e.g. the trailing-audio tail after
+        a re-probe shortened the duration) must not linger as overlapping
+        duplicates, and chunk embeddings reaching past the new duration
+        must not stay retrievable. Unchanged segments keep their ids (the
+        worker reuses them), so their annotations/embeddings survive.
+        """
+        stale_ids = [
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM catalog_segments WHERE video_id = ?",
+                (str(video_id),),
+            ).fetchall()
+            if row["id"] not in keep_segment_ids
+        ]
+        optional = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name IN ('catalog_segment_fallback_roles','catalog_visual_families')"
+            )
+        } if stale_ids else set()
+        for segment_id in stale_ids:
+            for table in (
+                *optional,
+                "catalog_embeddings",
+                "catalog_annotations",
+                "catalog_segment_frames",
+                "catalog_segment_media_types",
+                "catalog_contamination_ranges",
+                "catalog_semantic_span_segments",
+            ):
+                connection.execute(
+                    f"DELETE FROM {table} WHERE segment_id = ?", (segment_id,)
+                )
+            connection.execute(
+                "DELETE FROM catalog_segments WHERE id = ?", (segment_id,)
+            )
+        if stale_ids:
+            # Derived rows built from the old segmentation are stale until
+            # the worker rebuilds them; drop rather than serve wrong spans.
+            connection.execute(
+                "DELETE FROM catalog_semantic_span_segments WHERE span_id IN "
+                "(SELECT id FROM catalog_semantic_spans WHERE video_id = ?)",
+                (str(video_id),),
+            )
+            connection.execute(
+                "DELETE FROM catalog_semantic_spans WHERE video_id = ?",
+                (str(video_id),),
+            )
+            connection.execute(
+                "DELETE FROM catalog_timeline_events WHERE video_id = ?",
+                (str(video_id),),
+            )
+            connection.execute(
+                "DELETE FROM catalog_sequence_windows WHERE video_id = ?",
+                (str(video_id),),
+            )
+        if previous_duration_ms is not None and previous_duration_ms != duration_ms:
+            connection.execute(
+                "DELETE FROM catalog_video_chunk_embeddings "
+                "WHERE video_id = ? AND end_ms > ?",
+                (str(video_id), duration_ms),
+            )
 
     def get_ingested_video(self, video_id: UUID) -> IngestedVideo | None:
         with self._connect() as connection:
@@ -719,17 +809,14 @@ class CatalogStore:
         score_params: list[object] = []
         where_params: list[object] = []
         for keyword in keywords[:32]:
-            like = f"%{keyword}%"
-            condition = (
-                "(description LIKE ? OR objects_json LIKE ? "
-                "OR actions_json LIKE ? OR scene_json LIKE ? "
-                "OR facts_json LIKE ? OR characters_json LIKE ? "
-                "OR emotions_json LIKE ? OR ocr_json LIKE ?)"
-            )
+            like = _literal_pattern(keyword)
+            columns = ("description", "objects_json", "actions_json", "scene_json",
+                       "facts_json", "characters_json", "emotions_json", "ocr_json")
+            condition = "(" + " OR ".join(f"{col} LIKE ? ESCAPE '!'" for col in columns) + ")"
             clauses.append(condition)
             score_clauses.append(f"CASE WHEN {condition} THEN 1 ELSE 0 END")
-            score_params.extend([like] * 8)
-            where_params.extend([like] * 8)
+            score_params.extend([like] * len(columns))
+            where_params.extend([like] * len(columns))
         where = f"({' OR '.join(clauses)})"
         video_params: list[object] = []
         if video_ids is not None:
@@ -782,8 +869,8 @@ class CatalogStore:
         clauses: list[str] = []
         params: list[object] = []
         for keyword in keywords[:16]:
-            clauses.append("v.filename LIKE ?")
-            params.append(f"%{keyword}%")
+            clauses.append("v.filename LIKE ? ESCAPE '!'")
+            params.append(_literal_pattern(keyword))
         where = "(" + " OR ".join(clauses) + ")"
         if video_ids is not None:
             if not video_ids:

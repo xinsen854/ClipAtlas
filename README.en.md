@@ -3,7 +3,7 @@
 <p align="center"><strong>Find the right few seconds in hours of footage. Cut them into a timeline you can still edit.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/xinsen854/ClipAtlas/releases/latest"><b>Download v1.3.1 for Windows</b></a> ·
   <a href="docs/guide.en.md">User guide</a> ·
   <a href="docs/guide.en.md#lan">LAN setup</a> ·
   <a href="docs/verification/v1.3.0-studio.md">Test results</a> ·

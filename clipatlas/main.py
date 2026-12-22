@@ -1,10 +1,12 @@
 import asyncio
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from clipatlas import __version__
 from clipatlas.api.errors import register_error_handlers
@@ -91,6 +93,19 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
     app.include_router(examples_router)
     install_maintenance_gate(app)
 
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        hosts = request.headers.getlist("host")
+        origins = request.headers.getlist("origin")
+        host = hosts[0].lower() if len(hosts) == 1 else ""
+        local = re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
+        # Starlette's in-process transport has a synthetic peer, never a TCP address.
+        in_process = request.client and request.client.host == "testclient" and host == "testserver"
+        if not (local or in_process) or (origins and origins != [f"{request.scope['scheme']}://{host}"]):
+            return JSONResponse({"detail": "仅允许本机同源访问"}, status_code=403)
+        return await call_next(request)
+
+
     app.state.settings_store = build_settings_store()
     app.state.settings_store.apply_missing_environment()
     app.state.service_probe = ServiceProbe()
@@ -168,6 +183,9 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
             api_key=bailian_api_key,
             base_url=derive_bailian_endpoints(bailian_base_url).openai_compatible,
         )
+    outline_store = StoryOutlineStore(
+        Path(os.getenv("CLIPATLAS_DIRECTOR_DB", "./data/director/director.sqlite3"))
+    )
     app.state.story_director_service = StoryDirectorService(
         evidence_builder=StoryEvidenceBuilder(
             library_store=library_runtime.store,
@@ -176,14 +194,7 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
             ocr_store=app.state.library_ocr_store,
         ),
         analyzer=story_analyzer,
-        store=StoryOutlineStore(
-            Path(
-                os.getenv(
-                    "CLIPATLAS_DIRECTOR_DB",
-                    "./data/director/director.sqlite3",
-                )
-            )
-        ),
+        store=outline_store,
     )
 
     app.state.hybrid_search_service = build_hybrid_search_service(
@@ -287,6 +298,8 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
         narration_root=narration_runtime.root,
         export_root=Path(os.getenv('CLIPATLAS_EXPORT_ROOT', './data/exports')),
         library_db=library_db_path,
+        director_db=outline_store._db_path,
+        finecut_db=finecut_timeline_store._db_path,
     )
 
     generated_artifact_registry = GeneratedArtifactRegistry()

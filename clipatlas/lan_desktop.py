@@ -18,7 +18,8 @@ from tkinter import filedialog, messagebox, ttk
 import httpx
 import uvicorn
 
-from clipatlas.lan import PORT, DISCOVERY_PORT, advertise, create_gateway
+from clipatlas import __version__
+from clipatlas.lan import PORT, DISCOVERY_PORT, advertise, create_gateway, host_info_matches
 from clipatlas.lan_library import create_library_app, validate_data_root
 
 APP = "ClipAtlasSearch"
@@ -69,12 +70,22 @@ def find_data_root() -> Path:
     return Path(r"D:\ClipAtlas\data")
 
 
-def host_is_running() -> bool:
+def host_info() -> dict | None:
     try:
         result = httpx.get(f"http://127.0.0.1:{PORT}/lan/info", timeout=2, trust_env=False)
-        return result.status_code == 200 and result.json().get("host") is True
+        info = result.json()
+        if result.status_code == 200 and isinstance(info, dict) and info.get("host") is True:
+            return info
     except (httpx.HTTPError, ValueError):
+        pass
+    return None
+
+
+def host_is_running(data_root: Path | None = None) -> bool:
+    info = host_info()
+    if info is None:
         return False
+    return data_root is None or host_info_matches(info, data_root)
 
 
 def startup_shortcut() -> Path:
@@ -146,13 +157,25 @@ def host_window() -> None:
                     json.dumps({"path": str(data_root)}, ensure_ascii=False), encoding="utf-8")
                 executable = Path(sys.executable).resolve()
                 enable_always_on(executable)
-                if not host_is_running():
+                running = host_info()
+                if running is not None and not host_info_matches(running, data_root):
+                    # The always-on host still serves the old directory (or
+                    # is an older build). Reporting "switched" here was a
+                    # fake success; say so and how to actually switch.
+                    raise RuntimeError(
+                        "后台共享仍在运行，但使用的是"
+                        f"{running.get('data_root') or '旧数据目录（旧版本未报告目录）'}"
+                        f"（版本 {running.get('version') or '未知'}），与当前选择的 "
+                        f"{data_root}（版本 {__version__}）不一致，尚未切换。"
+                        "请在任务管理器中结束 ClipAtlasSearch 后台共享进程后重试，"
+                        "或注销 Windows 重新登录后再打开本窗口。")
+                if running is None:
                     subprocess.Popen([str(executable), "--serve-host"], cwd=str(executable.parent),
                                      creationflags=subprocess.CREATE_NO_WINDOW)
                 deadline = time.monotonic() + 30
-                while not host_is_running() and time.monotonic() < deadline:
+                while not host_is_running(data_root) and time.monotonic() < deadline:
                     time.sleep(0.4)
-                if not host_is_running():
+                if not host_is_running(data_root):
                     raise RuntimeError("后台共享启动超时，请点击重试")
                 root.after(0, lambda: status.set(
                     f"常开共享已启用 · 局域网端口 {PORT}\n"
@@ -199,14 +222,29 @@ def client_window() -> None:
 def make_shortcut(path: Path, executable: Path, arguments: str) -> None:
     def quote(value):
         return "'" + str(value).replace("'", "''") + "'"
-    script = ("$w = New-Object -ComObject WScript.Shell\n"
-              f"$s = $w.CreateShortcut({quote(path)})\n"
+    script = ("$ErrorActionPreference = 'Stop'\n"
+              "$w = New-Object -ComObject WScript.Shell\n"
+              # WScript.Save can fail for filenames outside the system code page.
+              "$tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.lnk')\n"
+              "try {\n"
+              "$s = $w.CreateShortcut($tmp)\n"
               f"$s.TargetPath = {quote(executable)}\n"
               f"$s.Arguments = {quote(arguments)}\n"
               f"$s.WorkingDirectory = {quote(executable.parent)}\n"
-              "$s.Save()\n")
-    subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], check=True,
-                   creationflags=subprocess.CREATE_NO_WINDOW)
+              "$s.Save()\n"
+              f"[IO.File]::Copy($tmp, {quote(path)}, $true)\n"
+              "} finally { [IO.File]::Delete($tmp) }\n"
+              f"if (-not (Test-Path -LiteralPath {quote(path)} -PathType Leaf)) "
+              "{ throw 'Shortcut not saved' }\n")
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                       check=True, capture_output=True, text=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        raise RuntimeError(f"创建快捷方式失败：{path}（{str(detail).strip()[:300]}）") from exc
+    if not path.is_file():
+        raise RuntimeError(f"创建快捷方式失败：{path} 未落盘")
 
 
 def install_window() -> None:
@@ -249,7 +287,7 @@ def install_window() -> None:
             import winreg
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
                     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ClipAtlasSearch") as key:
-                for name, value in {"DisplayName": TITLE, "DisplayVersion": "1.0.4",
+                for name, value in {"DisplayName": TITLE, "DisplayVersion": __version__,
                         "InstallLocation": str(folder), "DisplayIcon": str(executable),
                         "UninstallString": f'"{executable}" --uninstall'}.items():
                     winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
@@ -314,7 +352,7 @@ def main() -> None:
             data_root = find_data_root()
             backend = create_library_app(data_root)
             threading.Thread(target=advertise, args=(threading.Event(),), daemon=True).start()
-            uvicorn.run(create_gateway(host=True, upstream="http://library",
+            uvicorn.run(create_gateway(host=True, upstream="http://library", data_root=data_root,
                         transport=httpx.ASGITransport(app=backend)), host="0.0.0.0", port=PORT,
                         log_config=None)
         elif args.uninstall:

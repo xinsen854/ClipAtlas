@@ -24,6 +24,7 @@ from finecut.models import (
     NarrationReference,
     TimelineDocument,
 )
+from finecut.store import TimelineVersionConflictError
 
 router = APIRouter(prefix="/api/v1/finecut", tags=["finecut"])
 
@@ -43,32 +44,13 @@ def _beat(plan: RoughCutPlan, context_id: UUID) -> ScriptBeat:
 
 
 def _media(request: Request, media_id: UUID) -> MediaReference:
-    offset = 0
-    page_size = 200
-    while True:
-        items = request.app.state.library_store.list_items(limit=page_size, offset=offset)
-        for item in items:
-            if item.video_id != media_id:
-                continue
-            reference = media_reference(item)
-            if reference is None:
-                raise HTTPException(status_code=404, detail="FineCut media unavailable")
-            return reference
-        if len(items) < page_size:
-            break
-        offset += len(items)
-    raise HTTPException(status_code=404, detail="FineCut media not found")
-
-
-def _same_source_path(source_path: str, source_id: str) -> bool:
-    if source_path == source_id:
-        return True
-    try:
-        return Path(source_path).expanduser().resolve(strict=False) == Path(source_id).expanduser().resolve(
-            strict=False
-        )
-    except OSError:
-        return False
+    items = request.app.state.library_store.get_items_by_video_ids({media_id})
+    if not items:
+        raise HTTPException(status_code=404, detail="FineCut media not found")
+    reference = media_reference(items[0])
+    if reference is None:
+        raise HTTPException(status_code=404, detail="FineCut media unavailable")
+    return reference
 
 
 def _resolve_source_media(
@@ -82,18 +64,19 @@ def _resolve_source_media(
         if str(clip.segment_id) == source_id
     }
 
-    offset = 0
-    page_size = 200
-    while True:
-        items = request.app.state.library_store.list_items(limit=page_size, offset=offset)
-        for item in items:
-            if item.video_id is None:
-                continue
-            if str(item.video_id) == source_id or _same_source_path(item.source_path, source_id):
-                candidate_ids.add(item.video_id)
-        if len(items) < page_size:
-            break
-        offset += len(items)
+    store = request.app.state.library_store
+    try:
+        direct = UUID(source_id)
+    except ValueError:
+        direct = None
+    if direct is not None and store.get_items_by_video_ids({direct}):
+        candidate_ids.add(direct)
+    try:
+        item = store.get_item_by_path(Path(source_id))
+    except (OSError, ValueError, RuntimeError):
+        item = None
+    if item is not None and item.video_id is not None:
+        candidate_ids.add(item.video_id)
 
     if not candidate_ids:
         raise HTTPException(status_code=404, detail="FineCut media source unresolved")
@@ -112,15 +95,9 @@ def rematch_clips(
 
     def lookup(wanted: set[UUID]) -> dict[UUID, MediaReference]:
         found: dict[UUID, MediaReference] = {}
-        offset = 0
-        while len(found) < len(wanted):
-            page = request.app.state.library_store.list_items(limit=200, offset=offset)
-            for item in page:
-                if item.video_id in wanted and (ref := media_reference(item)) is not None:
-                    found[ref.media_id] = ref
-            if len(page) < 200:
-                break
-            offset += len(page)
+        for item in request.app.state.library_store.get_items_by_video_ids(wanted):
+            if (ref := media_reference(item)) is not None:
+                found[ref.media_id] = ref
         return found
 
     try:
@@ -145,8 +122,13 @@ def put_finecut_timeline(
     plan = _plan(request, plan_id)
     if document.source_plan_id != plan.id or document.project_id != plan.project_id:
         raise HTTPException(status_code=400, detail="FineCut timeline identity mismatch")
-    request.app.state.finecut_timeline_store.save(document)
-    return document
+    try:
+        return request.app.state.finecut_timeline_store.save(document)
+    except TimelineVersionConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="时间线已被其他窗口修改，未保存的修改未覆盖对方内容，请刷新页面后重试",
+        ) from exc
 
 
 @router.post("/edit/replace", response_model=TimelineDocument)

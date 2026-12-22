@@ -1,5 +1,6 @@
 import json
 from json import JSONDecodeError
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,40 @@ def _parse_fps(value: str) -> float:
     if fps <= 0:
         raise MediaProbeError("ffprobe returned a non-positive frame rate")
     return fps
+
+
+def _stream_seconds(stream: dict[str, Any], key: str) -> float | None:
+    try:
+        value = float(stream[key])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return value if isfinite(value) else None
+
+
+def _is_attached_pic(stream: dict[str, Any]) -> bool:
+    disposition = stream.get("disposition")
+    return isinstance(disposition, dict) and bool(disposition.get("attached_pic"))
+
+
+def _select_video_stream(streams: list[Any]) -> dict[str, Any] | None:
+    """Pick the real video stream, ignoring embedded cover art.
+
+    An MP4 with an attached_pic cover often lists that still image first,
+    so taking the first video stream reads duration/size/fps from the
+    cover. Among real video streams the longest one is the picture track
+    (shorter ones are thumbnails/previews); ties keep ffprobe order.
+    """
+    candidates = [
+        stream
+        for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "video"
+    ]
+    real = [stream for stream in candidates if not _is_attached_pic(stream)]
+    # A cover-only file keeps the old behaviour instead of failing probe.
+    pool = real or candidates
+    if not pool:
+        return None
+    return max(pool, key=lambda stream: _stream_seconds(stream, "duration") or 0.0)
 
 
 class MediaProbe:
@@ -61,15 +96,11 @@ class MediaProbe:
         if not isinstance(streams, list):
             raise MediaProbeError("ffprobe output is missing streams")
 
-        video_stream: dict[str, Any] | None = None
-        has_audio = False
-        for stream in streams:
-            if not isinstance(stream, dict):
-                continue
-            if stream.get("codec_type") == "video" and video_stream is None:
-                video_stream = stream
-            elif stream.get("codec_type") == "audio":
-                has_audio = True
+        video_stream = _select_video_stream(streams)
+        has_audio = any(
+            isinstance(stream, dict) and stream.get("codec_type") == "audio"
+            for stream in streams
+        )
 
         if video_stream is None:
             raise MediaProbeError("ffprobe output has no video stream")
@@ -81,10 +112,9 @@ class MediaProbe:
         try:
             # An audio tail can extend the container past the final video frame.
             # Using that tail for cuts forces Jianying to slow the last shot.
-            try:
-                duration_ms = round(float(video_stream["duration"]) * 1000)
-            except (KeyError, TypeError, ValueError, OverflowError):
-                duration_ms = 0
+            # Stream timestamps may have a nonzero origin; duration is an interval.
+            stream_duration = _stream_seconds(video_stream, "duration")
+            duration_ms = round(stream_duration * 1000) if stream_duration else 0
             if duration_ms <= 0:
                 duration_ms = round(float(media_format["duration"]) * 1000)
             width = int(video_stream["width"])

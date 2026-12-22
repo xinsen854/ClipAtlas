@@ -13,6 +13,30 @@ _DISPLAY_LEVELS = {
     "REUSE": "Fallback/Reuse",
 }
 
+_DISPLAY_RANKS = {"S": 0, "A": 1, "B": 2, "Generic": 3, "Fallback/Source": 4, "Fallback/Reuse": 5}
+_PRELIMINARY_RANKS = {
+    "strong_candidate": 0,
+    "related_candidate": 1,
+    "unmatched_candidate": 3,
+}
+_COMPONENT_FIELDS = (
+    "subject_score", "action_score", "scene_score", "environment_score",
+    "object_score", "configuration_score", "quantity_score", "relation_score",
+    "order_score",
+)
+
+
+def candidate_rank_key(item: CandidateItem) -> tuple[int, int, float, float]:
+    """Best-first ordering: display level, preliminary verdict, component
+    scores, then vector score. Unscored/legacy rows sit between related and
+    unmatched so they are neither promoted nor discarded."""
+    return (
+        _DISPLAY_RANKS.get(item.display_level, len(_DISPLAY_RANKS)),
+        _PRELIMINARY_RANKS.get(item.preliminary_level, 2),
+        -sum(getattr(item, field) for field in _COMPONENT_FIELDS),
+        -item.vector_score,
+    )
+
 
 def candidate_list_from_beat(beat: ScriptBeat) -> CandidateList:
     items: list[CandidateItem] = []
@@ -63,4 +87,17 @@ def candidate_list_from_beat(beat: ScriptBeat) -> CandidateList:
                 preliminary_level=row.preliminary_level,
             )
         )
-    return CandidateList(context_id=beat.id, items=items)
+    # The matrix is a requirement x hit cross product, so one window can
+    # appear once per visual requirement. Collapse duplicates to the
+    # best-matching row, keeping first-occurrence order for the panel.
+    deduped: list[CandidateItem] = []
+    positions: dict[tuple[object, int, int], int] = {}
+    for item in items:
+        key = (item.media_id, item.source_in_ms, item.source_out_ms)
+        position = positions.get(key)
+        if position is None:
+            positions[key] = len(deduped)
+            deduped.append(item)
+        elif candidate_rank_key(item) < candidate_rank_key(deduped[position]):
+            deduped[position] = item
+    return CandidateList(context_id=beat.id, items=deduped)

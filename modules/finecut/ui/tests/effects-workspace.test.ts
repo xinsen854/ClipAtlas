@@ -373,7 +373,7 @@ describe('FineCut Phase 6A effects workspace', () => {
     await vi.waitFor(() => {
       const video = root.querySelector<HTMLVideoElement>('[data-finecut-preview-video]')!
       expect(video.style.opacity).toBe('0.6')
-      expect(video.style.transform).toBe('translate(25px, -15px) scale(1.1) rotate(9deg)')
+      expect(video.style.transform).toBe('translate(1.302083%, -1.388889%) scale(1.1) rotate(9deg)')
     })
     dispose()
   })

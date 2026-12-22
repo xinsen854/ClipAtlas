@@ -33,7 +33,7 @@ class LegacyImportReport:
 
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
-        connection = sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     else:
         connection = sqlite3.connect(path.resolve())
     connection.row_factory = sqlite3.Row

@@ -293,6 +293,11 @@ export function SettingsPage() {
         }
       />
       <LogViewerModal open={logsOpen} onClose={() => setLogsOpen(false)} />
+      {settings?.configuration_warning && <Alert showIcon type="warning" message={settings.configuration_warning} />}
+      {!!settings?.unreadable_secret_fields?.length && (
+        <Alert showIcon type="warning" message="当前账户无法读取部分密钥，请重新填写或清除。"
+          description={settings.unreadable_secret_fields.join('、')} />
+      )}
       <CacheLocationCard />
 
       {settingsQuery.error ? <ErrorBlock error={settingsQuery.error} title="读取设置失败" /> : null}
