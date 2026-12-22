@@ -185,3 +185,41 @@ def test_locked_clip_rejects_all_edits():
     ):
         with pytest.raises(ValueError, match="unlock"):
             edit()
+
+
+def _anchored_candidate() -> CandidateItem:
+    # 30s candidate, evidence anchor at 25s.
+    return CandidateItem(
+        requirement_id="req-1",
+        candidate_type="window",
+        media_id=uuid4(),
+        source_in_ms=0,
+        source_out_ms=30_000,
+        anchor_in_ms=25_000,
+        anchor_out_ms=26_000,
+        display_level="S",
+    )
+
+
+def test_replace_clip_window_retains_evidence_anchor() -> None:
+    document, original = _document(duration_ms=3000)
+    candidate = _anchored_candidate()
+    media = MediaReference(media_id=candidate.media_id, source_uri="D:/media/replacement.mp4")
+    result = replace_clip(document, original.id, candidate, media).tracks[0].clips[0]
+    assert result.source_in_ms <= 25_000 < result.source_out_ms
+    assert result.source_in_ms <= candidate.anchor_in_ms
+    assert candidate.anchor_out_ms <= result.source_out_ms
+
+
+def test_anchored_source_start_shifts_within_anchor_interval_on_conflict() -> None:
+    from finecut.editing import anchored_source_start
+
+    candidate = _anchored_candidate()
+    # Legal starts are [23000, 25000]; the head conflicts, 24000 still
+    # retains the whole anchor.
+    assert anchored_source_start(candidate, 3000, [(23_000, 24_000)]) == 24_000
+    # Interval fully occupied: no anchor-losing fallback.
+    assert anchored_source_start(candidate, 3000, [(23_000, 26_000)]) is None
+    # No anchor: candidate head, as before.
+    head = candidate.model_copy(update={"anchor_in_ms": None, "anchor_out_ms": None})
+    assert anchored_source_start(head, 3000) == 0

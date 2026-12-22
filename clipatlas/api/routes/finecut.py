@@ -24,6 +24,7 @@ from finecut.models import (
     NarrationReference,
     TimelineDocument,
 )
+from finecut.store import TimelineVersionConflictError
 
 router = APIRouter(prefix="/api/v1/finecut", tags=["finecut"])
 
@@ -145,8 +146,13 @@ def put_finecut_timeline(
     plan = _plan(request, plan_id)
     if document.source_plan_id != plan.id or document.project_id != plan.project_id:
         raise HTTPException(status_code=400, detail="FineCut timeline identity mismatch")
-    request.app.state.finecut_timeline_store.save(document)
-    return document
+    try:
+        return request.app.state.finecut_timeline_store.save(document)
+    except TimelineVersionConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="时间线已被其他窗口修改，未保存的修改未覆盖对方内容，请刷新页面后重试",
+        ) from exc
 
 
 @router.post("/edit/replace", response_model=TimelineDocument)

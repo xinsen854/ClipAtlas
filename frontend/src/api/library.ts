@@ -3,11 +3,12 @@ import type { LibraryItemStatus } from '../utils/statusMaps'
 
 export type BackupInfo = {
   directory: string; count: number; size_bytes: number; removable_bytes: number
-  protected_count: number; warning: string | null
+  protected_count: number; protected_bytes?: number; warning: string | null
 }
-export function pruneBackups(): Promise<BackupInfo> {
+export function pruneBackups(includeProtected = false): Promise<BackupInfo> {
   return apiRequest('/api/v1/library/backups/prune', {
-    method: 'POST', body: JSON.stringify({ confirm: 'PRUNE_LIBRARY_BACKUPS' }),
+    method: 'POST',
+    body: JSON.stringify({ confirm: 'PRUNE_LIBRARY_BACKUPS', include_protected: includeProtected }),
   })
 }
 export type CacheLocation = { backups?: BackupInfo; path: string; restart_required: boolean; environment_managed: boolean }

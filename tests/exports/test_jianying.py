@@ -193,6 +193,111 @@ def test_pyjianyingdraft_portable_backend_preserves_track_order_and_timing(
     assert artifact.total_duration_ms == 3000
 
 
+def _gap_timeline(
+    video_path: Path,
+    narration_path: Path,
+    *,
+    video_items: list[tuple[str, int, int]],
+    narration_ms: int,
+    total_ms: int = 3000,
+) -> otio.schema.Timeline:
+    """video_items: (kind, source_start_ms, duration_ms); kind clip|gap."""
+    timeline = otio.schema.Timeline(name="gap-jianying-test")
+    timeline.metadata["clipatlas"] = {
+        "plan_id": str(uuid4()),
+        "project_id": str(uuid4()),
+        "narration_track_id": str(uuid4()),
+        "total_duration_ms": total_ms,
+        "timing_rate": 1000,
+    }
+
+    def time_range(start_ms: int, duration_ms: int) -> otio.opentime.TimeRange:
+        return otio.opentime.TimeRange(
+            otio.opentime.RationalTime(start_ms, 1000),
+            otio.opentime.RationalTime(duration_ms, 1000),
+        )
+
+    video_track = otio.schema.Track(name="Video", kind=otio.schema.TrackKind.Video)
+    for kind, source_start_ms, duration_ms in video_items:
+        if kind == "gap":
+            video_track.append(otio.schema.Gap(source_range=time_range(0, duration_ms)))
+        else:
+            source_range = time_range(source_start_ms, duration_ms)
+            video_track.append(
+                otio.schema.Clip(
+                    name=f"clip-{source_start_ms}",
+                    media_reference=otio.schema.ExternalReference(
+                        target_url=video_path.resolve().as_uri(),
+                        available_range=source_range,
+                    ),
+                    source_range=source_range,
+                )
+            )
+    audio_range = time_range(0, narration_ms)
+    audio_track = otio.schema.Track(name="Narration", kind=otio.schema.TrackKind.Audio)
+    audio_track.append(
+        otio.schema.Clip(
+            name="Narration",
+            media_reference=otio.schema.ExternalReference(
+                target_url=narration_path.resolve().as_uri(),
+                available_range=audio_range,
+            ),
+            source_range=audio_range,
+        )
+    )
+    timeline.tracks.extend([video_track, audio_track])
+    return timeline
+
+
+@pytest.mark.parametrize(
+    ("video_items", "narration_ms", "expected_video_starts"),
+    [
+        # Trim/delete a middle clip: gap between clips keeps positions.
+        ([("clip", 0, 1000), ("gap", 0, 1000), ("clip", 2000, 1000)], 3000, [0, 2_000_000]),
+        # Delete the last clip: trailing gap.
+        ([("clip", 0, 1000), ("clip", 1000, 1000), ("gap", 0, 1000)], 3000, [0, 1_000_000]),
+        # Narration 1ms shorter than the document: silence padding.
+        ([("clip", 0, 3000)], 2999, [0]),
+        # Narration longer than the video document: video ends early.
+        ([("clip", 0, 2000)], 3000, [0]),
+    ],
+)
+def test_jianying_export_handles_gaps_and_unequal_narration(
+    tmp_path: Path,
+    video_items: list[tuple[str, int, int]],
+    narration_ms: int,
+    expected_video_starts: list[int],
+) -> None:
+    video_path = tmp_path / "source.png"
+    narration_path = tmp_path / "narration.wav"
+    _write_png(video_path)
+    _write_silent_wav(narration_path, 3000)
+    timeline = _gap_timeline(
+        video_path, narration_path, video_items=video_items, narration_ms=narration_ms
+    )
+
+    artifact = PyJianYingDraftBackend().export(
+        timeline,
+        draft_name="Gap Draft",
+        settings=JianyingExportSettings(draft_root=tmp_path / "drafts"),
+    )
+
+    content = json.loads(
+        (artifact.output_path / "draft_content.json").read_text(encoding="utf-8")
+    )
+    tracks = {track["name"]: track for track in content["tracks"]}
+    assert [
+        segment["target_timerange"]["start"]
+        for segment in tracks["main_video"]["segments"]
+    ] == expected_video_starts
+    narration_segments = tracks["narration"]["segments"]
+    assert narration_segments[0]["target_timerange"] == {
+        "start": 0,
+        "duration": narration_ms * 1000,
+    }
+    assert artifact.total_duration_ms == 3000
+
+
 def test_jianying_backend_contract_exposes_export_operation() -> None:
     assert hasattr(JianyingBackend, "export")
 
@@ -250,3 +355,62 @@ def test_jianying_module_has_no_forbidden_upstream_imports() -> None:
         for module in imported_modules
         for prefix in forbidden_prefixes
     )
+
+
+def test_jianying_export_maps_studio_effects_and_warns_on_unsupported(
+    tmp_path: Path,
+) -> None:
+    video_path = tmp_path / "source.png"
+    narration_path = tmp_path / "narration.wav"
+    _write_png(video_path)
+    _write_silent_wav(narration_path, 3000)
+    timeline = _portable_timeline(video_path, narration_path)
+    timeline.metadata["clipatlas"]["finecut"] = {
+        "version": 1,
+        "width": 1920,
+        "height": 1080,
+    }
+    first_clip = next(iter(timeline.video_tracks()[0]))
+    first_clip.metadata["clipatlas"] = {
+        "finecut": {
+            "version": 1,
+            "clip_id": str(uuid4()),
+            "source_id": "segment-1",
+            "opacity": 0.5,
+            "volume": 0.4,
+            "transform": {
+                "position_x": 96.0,
+                "position_y": 54.0,
+                "scale": 1.5,
+                "rotation": 30.0,
+                "skew_x": 0.2,
+            },
+            "effects": [{"type": "blur"}],
+        }
+    }
+
+    artifact = PyJianYingDraftBackend().export(
+        timeline,
+        draft_name="Studio Effects",
+        settings=JianyingExportSettings(draft_root=tmp_path / "drafts"),
+    )
+
+    content = json.loads(
+        (artifact.output_path / "draft_content.json").read_text(encoding="utf-8")
+    )
+    tracks = {track["name"]: track for track in content["tracks"]}
+    styled, legacy = tracks["main_video"]["segments"]
+    assert styled["volume"] == pytest.approx(0.4)
+    assert styled["clip"]["alpha"] == pytest.approx(0.5)
+    assert styled["clip"]["rotation"] == pytest.approx(30.0)
+    assert styled["clip"]["scale"] == {"x": pytest.approx(1.5), "y": pytest.approx(1.5)}
+    # 96px on a 1920 canvas = 0.1 half-canvas; +y down becomes -y in Jianying.
+    assert styled["clip"]["transform"] == {
+        "x": pytest.approx(0.1),
+        "y": pytest.approx(-0.1),
+    }
+    # A clip without FineCut metadata keeps the legacy muted source audio.
+    assert legacy["volume"] == 0.0
+    assert len(artifact.warnings) == 2
+    assert any("skew_x" in warning for warning in artifact.warnings)
+    assert any("特效" in warning for warning in artifact.warnings)

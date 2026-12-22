@@ -202,6 +202,29 @@ async def import_batch_audio(
             raise
 
 
+def _plan_matches_entry(
+    request: Request, plan: RoughCutPlan, project_id: UUID, entry: BatchEntry
+) -> bool:
+    """True when a persisted plan really belongs to this batch entry.
+
+    The planner may align narration into a derived track, so accept either
+    the entry's own track or an aligned copy of it.
+    """
+    if entry.narration_track_id is None or plan.project_id != project_id:
+        return False
+    if plan.narration_track_id == entry.narration_track_id:
+        return True
+    source = _store(request).get_track(entry.narration_track_id)
+    aligned = _store(request).get_track(plan.narration_track_id)
+    return (
+        source is not None and aligned is not None
+        and aligned.project_id == project_id
+        and aligned.alignment_source_id == source.id
+        and aligned.script_hash == source.script_hash
+        and aligned.audio_uri == source.audio_uri
+    )
+
+
 @router.post("/{batch_id}/entries/{entry_id}/plan", response_model=RoughCutPlan)
 async def generate_batch_plan(
     request: Request, project_id: UUID, batch_id: UUID, entry_id: str,
@@ -238,15 +261,7 @@ async def generate_batch_plan(
                     activate=False, plan_id=plan_id,
                     batch_usage=batch_usage, batch_index=batch_index,
                 )
-            source = _store(request).get_track(entry.narration_track_id)
-            aligned = _store(request).get_track(plan.narration_track_id)
-            same_narration = plan.narration_track_id == entry.narration_track_id or (
-                source is not None and aligned is not None
-                and aligned.project_id == project_id
-                and aligned.alignment_source_id == source.id
-                and aligned.script_hash == source.script_hash and aligned.audio_uri == source.audio_uri
-            )
-            if plan.project_id != project_id or not same_narration:
+            if not _plan_matches_entry(request, plan, project_id, entry):
                 raise HTTPException(status_code=409, detail="粗剪结果与批次旁白不一致")
             entry.plan_id = plan.id
             entry.last_error = None
@@ -302,16 +317,26 @@ async def generate_batch_plans(
         final: list[RoughCutPlan | None] = [None] * len(batch.entries)
         for allocation_rank, batch_index in enumerate(order):
             entry = batch.entries[batch_index]
-            plan = await planner.create_plan(
-                project_id,
-                top_k=batch.top_k,
-                narration_track_id=entry.narration_track_id,
-                script_text=entry.text,
-                activate=False,
-                plan_id=plan_ids[batch_index],
-                batch_usage=usage,
-                batch_index=allocation_rank,
-            )
+            # Idempotent retry: plan ids are deterministic for this batch
+            # revision, so a previous attempt that persisted some plans
+            # before failing must reuse them instead of INSERT-ing the
+            # same primary key again and wedging the whole batch.
+            plan = _plans(request).get_plan(plan_ids[batch_index])
+            if plan is not None and not _plan_matches_entry(
+                request, plan, project_id, entry
+            ):
+                raise HTTPException(status_code=409, detail="粗剪结果与批次旁白不一致")
+            if plan is None:
+                plan = await planner.create_plan(
+                    project_id,
+                    top_k=batch.top_k,
+                    narration_track_id=entry.narration_track_id,
+                    script_text=entry.text,
+                    activate=False,
+                    plan_id=plan_ids[batch_index],
+                    batch_usage=usage,
+                    batch_index=allocation_rank,
+                )
             final[batch_index] = plan
             append_plan_usage(usage, plan, batch_index=allocation_rank)
             entry.plan_id = plan.id

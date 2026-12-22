@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 import tkinter as tk
+import uuid
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -86,6 +88,166 @@ def check_vcredist() -> tuple[bool, str]:
     if v:
         return True, v
     return False, ""
+
+
+class LockedFilesError(OSError):
+    """Existing install files are in use (old version still running)."""
+
+    def __init__(self, locked: list[Path]) -> None:
+        self.locked = locked
+        names = ", ".join(path.name for path in locked[:5])
+        if len(locked) > 5:
+            names += f" 等 {len(locked)} 个文件"
+        super().__init__(f"以下文件正被占用：{names}")
+
+
+def _is_data_rel(rel: Path) -> bool:
+    return bool(rel.parts) and rel.parts[0].casefold() == "data"
+
+
+def _probe_writable(path: Path) -> bool:
+    """True if an existing file can be replaced.
+
+    On Windows a running exe / loaded DLL refuses a write open, so this
+    detects the old version still running before anything is touched.
+    (Native sharing-violation behaviour needs a Windows machine to verify;
+    the logic is unit-tested with mocks on Linux.)
+    """
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def _stale_files(target: Path, source_rels: set[Path]) -> list[Path]:
+    """Program files from a previous version that the new one no longer ships.
+
+    Scoped to the PyInstaller layout (top-level binaries and ``_internal/``)
+    so user files elsewhere in the install directory, and all of ``data/``,
+    are never removed.
+    """
+    stale: list[Path] = []
+    if not target.is_dir():
+        return stale
+    for path in target.iterdir():
+        if (path.is_file() and path.suffix.casefold() in {".exe", ".dll", ".pyd"}
+                and Path(path.name) not in source_rels):
+            stale.append(path)
+    internal = target / "_internal"
+    if internal.is_dir():
+        for path in internal.rglob("*"):
+            if path.is_file() and path.relative_to(target) not in source_rels:
+                stale.append(path)
+    return stale
+
+
+def install_tree(app_dir: Path, target: Path,
+                 progress: Callable[[int, int], None] | None = None) -> str | None:
+    """Install/upgrade without ever leaving a half-old, half-new directory.
+
+    1. Preflight: if any file that would be replaced or removed is locked
+       (old version running), abort before modifying anything.
+    2. Stage: copy the whole payload to a sibling staging directory and
+       verify sizes; a failure here (disk full, bad source) leaves the
+       existing install untouched.
+    3. Swap: rename staged files into place one by one (same volume, so
+       each rename is atomic), journalling every replaced/removed original
+       into a sibling rollback directory. Any failure mid-swap restores the
+       journal, so the directory is the old version again, not a mix.
+       Stale program files (see ``_stale_files``) are removed in this phase.
+    Existing ``data/`` files are preserved, as before.
+
+    Returns a cleanup warning string, or None.
+    """
+    if not (app_dir / "ClipAtlas.exe").is_file():
+        raise FileNotFoundError("安装源缺少 ClipAtlas.exe，请重新下载完整安装包。")
+    files = sorted((f for f in app_dir.rglob("*") if f.is_file()),
+                   key=lambda f: f.relative_to(app_dir).as_posix())
+    source_rels = {f.relative_to(app_dir) for f in files}
+    to_install = [(src, src.relative_to(app_dir)) for src in files
+                  if not (_is_data_rel(src.relative_to(app_dir))
+                          and (target / src.relative_to(app_dir)).exists())]
+    stale = _stale_files(target, source_rels)
+    locked = [target / rel for _, rel in to_install
+              if (target / rel).is_file() and not _probe_writable(target / rel)]
+    locked += [path for path in stale if not _probe_writable(path)]
+    if locked:
+        raise LockedFilesError(locked)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex[:12]
+    stage = target.parent / f".{target.name}.installing-{token}"
+    rollback_dir = target.parent / f".{target.name}.rollback-{token}"
+    keep_rollback = False
+    try:
+        total = len(to_install)
+        for copied, (src, rel) in enumerate(to_install, 1):
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            if dst.stat().st_size != src.stat().st_size:
+                raise OSError(f"复制校验失败：{rel}")
+            if progress is not None and (copied % 200 == 0 or copied == total):
+                progress(copied, total)
+
+        target.mkdir(parents=True, exist_ok=True)
+        journal: list[tuple[Path, bool]] = []  # (rel, had_original)
+        try:
+            for _, rel in to_install:
+                dst = target / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if dst.exists() or dst.is_symlink():
+                    saved = rollback_dir / rel
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(dst, saved)
+                    journal.append((rel, True))
+                else:
+                    journal.append((rel, False))
+                os.replace(stage / rel, dst)
+            for path in stale:
+                rel = path.relative_to(target)
+                saved = rollback_dir / rel
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(path, saved)
+                journal.append((rel, True))
+        except BaseException as original:
+            errors: list[str] = []
+            for rel, had_original in reversed(journal):
+                dst = target / rel
+                try:
+                    if dst.exists() or dst.is_symlink():
+                        dst.unlink()
+                    if had_original:
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(rollback_dir / rel, dst)
+                except OSError as exc:
+                    errors.append(f"{rel}: {exc}")
+            if errors:
+                keep_rollback = True
+                original.add_note(
+                    "安装回滚未完全成功（" + "；".join(errors)
+                    + f"）；原文件保留在 {rollback_dir} 以便手动恢复")
+            raise
+
+        # Prune directories emptied by stale-file removal (best effort).
+        internal = target / "_internal"
+        if internal.is_dir():
+            for directory in sorted((d for d in internal.rglob("*") if d.is_dir()),
+                                    key=lambda d: len(d.parts), reverse=True):
+                with suppress(OSError):
+                    directory.rmdir()
+        try:
+            if rollback_dir.exists():
+                shutil.rmtree(rollback_dir)
+        except OSError as exc:
+            return f"旧版本备份目录未能清理，可手动删除：{rollback_dir}（{exc}）"
+        return None
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+        if not keep_rollback:
+            shutil.rmtree(rollback_dir, ignore_errors=True)
 
 
 class InstallerApp:
@@ -313,33 +475,28 @@ class InstallerApp:
         if not target.is_absolute():
             messagebox.showerror("错误", "请选择完整的安装目录。")
             return
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            messagebox.showerror("错误", f"无法创建安装目录：{exc}")
-            return
         self._show("install")
         self.root.update()
         self._do_copy(target)
 
     def _do_copy(self, target: Path) -> None:
+        def progress(copied: int, total: int) -> None:
+            self.progress["value"] = copied / total * 100
+            self.status.config(text=f"复制文件 {copied}/{total} …")
+            self.root.update()
+
         try:
-            if not (self.app_dir / "ClipAtlas.exe").is_file():
-                raise FileNotFoundError("安装源缺少 ClipAtlas.exe，请重新下载完整安装包。")
-            files = [f for f in self.app_dir.rglob("*") if f.is_file()]
-            total = len(files)
             self.progress["value"] = 0
-            for copied, src in enumerate(files, 1):
-                rel = src.relative_to(self.app_dir)
-                dst = target / rel
-                if rel.parts[0].casefold() == "data" and dst.exists():
-                    continue
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-                if copied % 200 == 0 or copied == total:
-                    self.progress["value"] = copied / total * 100
-                    self.status.config(text=f"复制文件 {copied}/{total} …")
-                    self.root.update()
+            cleanup_warning = install_tree(self.app_dir, target, progress)
+        except LockedFilesError as exc:
+            # Preflight caught the old version still running; nothing was
+            # modified, so the existing install is intact.
+            self._show("dir")
+            messagebox.showerror(
+                "安装失败",
+                f"检测到旧版 ClipAtlas 正在运行，已取消安装，现有安装未受影响。\n"
+                f"请先关闭 ClipAtlas 后重试。\n{exc}")
+            return
         except OSError as exc:
             self._show("dir")
             messagebox.showerror("安装失败", f"请关闭正在运行的 ClipAtlas，检查目录权限和磁盘空间后重试。\n{exc}")
@@ -349,6 +506,8 @@ class InstallerApp:
         self.status.config(text="创建快捷方式…")
         self.root.update()
         notice = f"ClipAtlas 已安装到：\n{target}"
+        if cleanup_warning:
+            notice += f"\n{cleanup_warning}"
         while True:
             try:
                 self._create_shortcuts(target)

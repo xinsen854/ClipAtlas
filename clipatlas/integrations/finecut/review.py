@@ -4,9 +4,13 @@ from collections import defaultdict
 from collections.abc import Callable
 from uuid import UUID
 
+from finecut.editing import anchored_source_start
 from finecut.models import CandidateItem, MediaReference, TimelineDocument
 
-from clipatlas.integrations.finecut.candidate_bridge import candidate_list_from_beat
+from clipatlas.integrations.finecut.candidate_bridge import (
+    candidate_list_from_beat,
+    candidate_rank_key,
+)
 from clipatlas.roughcut.models import RoughCutPlan
 
 
@@ -41,8 +45,11 @@ def rematch(
         choices[clip.id] = sorted(
             (item for item in candidate_list_from_beat(beats[0]).items
              if item.display_level in ranks
+             # A row unmatched for its own requirement must not be rematched
+             # onto this sentence just because another requirement scored it.
+             and item.preliminary_level != "unmatched_candidate"
              and item.source_out_ms - item.source_in_ms >= clip.duration_ms),
-            key=lambda item: (ranks[item.display_level], -item.vector_score),
+            key=candidate_rank_key,
         )
 
     wanted = {item.media_id for group in choices.values() for item in group}
@@ -53,10 +60,10 @@ def rematch(
             if ref is None:
                 continue
             key = str(item.media_id)
-            start = item.source_in_ms
-            end = start + clip.duration_ms
-            if any(start < right and left < end for left, right in occupied[key]):
+            start = anchored_source_start(item, clip.duration_ms, occupied[key])
+            if start is None:
                 continue
+            end = start + clip.duration_ms
             clip.source_id = key
             clip.source_path = ref.source_uri
             clip.source_in_ms = start

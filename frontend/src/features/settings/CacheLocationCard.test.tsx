@@ -33,3 +33,16 @@ it('requires confirmation to remove older managed snapshots', async () => {
   fireEvent.click(screen.getByRole('button', { name: '确认清理' }))
   await waitFor(() => expect(api.pruneBackups).toHaveBeenCalledOnce())
 })
+
+it('offers explicit cleanup for protected unfinished backups', async () => {
+  vi.mocked(api.pruneBackups).mockClear()
+  const backups = { directory: 'D:/db', count: 1, size_bytes: 1024, removable_bytes: 0, protected_count: 2, protected_bytes: 2048, warning: null }
+  vi.mocked(api.getCacheLocation).mockResolvedValue({ path: 'D:/cache', restart_required: false, environment_managed: false, backups })
+  vi.mocked(api.pruneBackups).mockResolvedValue({ ...backups, protected_count: 0, protected_bytes: 0 })
+  render(<QueryClientProvider client={new QueryClient()}><CacheLocationCard /></QueryClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: '清理未完成备份' }))
+  expect(api.pruneBackups).not.toHaveBeenCalled()
+  expect(screen.getByText(/中途中断/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '确认清理' }))
+  await waitFor(() => expect(api.pruneBackups).toHaveBeenCalledWith(true))
+})

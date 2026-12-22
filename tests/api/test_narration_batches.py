@@ -156,6 +156,54 @@ def test_two_entries_import_and_plan_use_their_own_snapshots_and_are_resumable(t
     assert all(entry.plan_id and entry.narration_track_id for entry in reopened.entries)
 
 
+def test_batch_plans_retry_after_partial_failure_reuses_persisted_plans(tmp_path):
+    # Regression: the first final plan is persisted, the second fails, the
+    # batch itself is not saved, so a retry derives the same deterministic
+    # plan ids. It must reuse the persisted plan instead of colliding with
+    # its primary key and wedging the batch forever.
+    client, store, plans, project, _active, _audio, _search = setup(tmp_path)
+    base = f"/api/v1/projects/{project.id}/narration-batches"
+    batch_id = client.post(base, json=create_payload()).json()["id"]
+    for entry_id, filename, data in (("entry-001", "001.wav", b"a"), ("entry-002", "002.wav", b"bb")):
+        result = client.post(
+            f"{base}/{batch_id}/entries/{entry_id}/audio",
+            files={"file": (filename, data, "audio/wav")},
+        )
+        assert result.status_code == 200
+
+    planner = client.app.state.rough_cut_planner
+    original_create = planner.create_plan
+    persisted_calls = 0
+
+    async def flaky_create(*args, **kwargs):
+        nonlocal persisted_calls
+        if kwargs.get("persist", True):
+            persisted_calls += 1
+            if persisted_calls == 2:
+                raise RuntimeError("simulated failure after first plan persisted")
+        return await original_create(*args, **kwargs)
+
+    planner.create_plan = flaky_create
+    failed = TestClient(client.app, raise_server_exceptions=False).post(
+        f"{base}/{batch_id}/plans", json={"confirm": "GENERATE_BATCH_ROUGH_CUT"}
+    )
+    assert failed.status_code == 500
+    assert len(plans.list_plans(project.id)) == 1  # partial progress persisted
+
+    planner.create_plan = original_create
+    retried = client.post(
+        f"{base}/{batch_id}/plans", json={"confirm": "GENERATE_BATCH_ROUGH_CUT"}
+    )
+    assert retried.status_code == 200
+    plan_ids = [plan["id"] for plan in retried.json()]
+    assert len(plan_ids) == 2 and len(set(plan_ids)) == 2
+    # No duplicate / orphan plans: exactly the two returned plans exist.
+    assert {str(plan.id) for plan in plans.list_plans(project.id)} == set(plan_ids)
+    reopened = store.get_batch(UUID(batch_id))
+    assert [str(entry.plan_id) for entry in reopened.entries] == plan_ids
+    assert all(entry.last_error is None for entry in reopened.entries)
+
+
 def test_missing_conflicting_and_cross_project_assignments_are_rejected(tmp_path):
     client, _, _, project, _, audio, _ = setup(tmp_path)
     base = f"/api/v1/projects/{project.id}/narration-batches"

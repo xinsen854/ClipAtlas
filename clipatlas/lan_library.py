@@ -14,6 +14,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+from clipatlas import __version__
 from clipatlas.api.errors import register_error_handlers
 from clipatlas.api.routes.search import search_local_annotations
 from clipatlas.catalog.store import CatalogStore
@@ -81,10 +82,29 @@ def validate_data_root(value: Path) -> Path:
     return root
 
 
+def _effective_cache_root(data_root: Path, settings: SettingsStore) -> Path:
+    """Cache root the main app actually uses, per its persisted settings.
+
+    After a cache migration the frames live outside ``data/library-cache``;
+    hard-coding that default here made every LAN thumbnail 404 while search
+    and source preview kept working. Migration writes an absolute path;
+    a relative persisted value is relative to the app root (the data
+    directory's parent), matching the main app's ``./data/library-cache``.
+    """
+    configured = settings.read_persisted().library_cache_root
+    if configured and configured.strip():
+        path = Path(configured.strip()).expanduser()
+        if not path.is_absolute():
+            path = data_root.parent / path
+        return path.resolve()
+    return (data_root / "library-cache").resolve()
+
+
 def _services(data_root: Path):
     settings_env: dict[str, str] = {}
     settings = SettingsStore(data_root / "config" / "settings.json", environment=settings_env)
     settings.apply_missing_environment()
+    cache_root = _effective_cache_root(data_root, settings)
     key = settings_env.get("CLIPATLAS_EMBEDDING_API_KEY", "").strip()
     base = settings_env.get("CLIPATLAS_EMBEDDING_BASE_URL", "").strip()
     model = settings_env.get("CLIPATLAS_EMBEDDING_MODEL", "text-embedding-v4").strip()
@@ -112,15 +132,16 @@ def _services(data_root: Path):
         catalog=catalog, visual=visual,
         asr_store=ReadOnlyASRStore(library_db), ocr_store=ReadOnlyOCRStore(library_db),
     )
-    return catalog, ReadOnlyProjectStore(data_root / "projects" / "projects.sqlite3"), semantic, visual, hybrid
+    return (catalog, ReadOnlyProjectStore(data_root / "projects" / "projects.sqlite3"),
+            semantic, visual, hybrid, cache_root)
 
 
 def create_library_app(data_root: Path) -> FastAPI:
     root = validate_data_root(data_root)
-    catalog, projects, semantic, visual, hybrid = _services(root)
-    cache_root = (root / "library-cache").resolve()
+    catalog, projects, semantic, visual, hybrid, cache_root = _services(root)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_root = root
+    app.state.cache_root = cache_root
     app.state.library_catalog = catalog
     app.add_api_route('/api/v1/search/local', search_local_annotations, methods=['GET'])
 
@@ -132,7 +153,7 @@ def create_library_app(data_root: Path) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "service": "clipatlas", "version": "lan-standalone"}
+        return {"status": "ok", "service": "clipatlas", "version": __version__}
 
     @app.get("/api/v1/projects")
     async def list_projects():

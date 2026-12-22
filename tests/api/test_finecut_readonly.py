@@ -1,3 +1,5 @@
+import tempfile
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -8,6 +10,7 @@ from clipatlas.library.models import LibraryItem, LibraryItemStatus
 from clipatlas.roughcut.models import PlannerSettings, RoughCutClip, RoughCutPlan, ScriptBeat, CandidateScore
 from clipatlas.speech.models import NarrationSourceMode, NarrationTrack, TimingQuality
 from finecut.models import Clip, TimelineDocument, Track
+from finecut.store import TimelineVersionConflictError
 
 
 class RoughCutStoreStub:
@@ -27,11 +30,21 @@ class NarrationStoreStub:
 
 
 class FineCutTimelineStoreStub:
+    """Mirrors TimelineStore optimistic-locking semantics."""
+
     def __init__(self) -> None:
         self.document: TimelineDocument | None = None
 
-    def save(self, document: TimelineDocument) -> None:
-        self.document = document.model_copy(deep=True)
+    def save(self, document: TimelineDocument) -> TimelineDocument:
+        if self.document is not None and self.document.version != document.version:
+            raise TimelineVersionConflictError(
+                expected_version=document.version,
+                stored_version=self.document.version,
+            )
+        self.document = document.model_copy(
+            update={"version": document.version + 1}, deep=True
+        )
+        return self.document.model_copy(deep=True)
 
     def get(self, project_id: UUID, source_plan_id: UUID) -> TimelineDocument | None:
         if self.document is None:
@@ -101,9 +114,11 @@ def make_client() -> tuple[TestClient, RoughCutPlan, ScriptBeat]:
         timing_quality=TimingQuality.WORD_EXACT,
         revision=1,
     )
+    candidate_file = Path(tempfile.mkdtemp(prefix="finecut-media-")) / "candidate.mp4"
+    candidate_file.write_bytes(b"video")
     item = LibraryItem(
         root_id=uuid4(),
-        source_path="D:/media/candidate.mp4",
+        source_path=str(candidate_file),
         size_bytes=1,
         mtime_ns=1,
         fingerprint="candidate",
@@ -118,6 +133,10 @@ def make_client() -> tuple[TestClient, RoughCutPlan, ScriptBeat]:
     app.state.finecut_timeline_store = FineCutTimelineStoreStub()
     app.state.library_store = LibraryStoreStub([item])
     return TestClient(app), plan, beat
+
+
+def _candidate_path(client: TestClient) -> str:
+    return client.app.state.library_store.items[0].source_path
 
 
 def test_finecut_readonly_routes_project_existing_contracts() -> None:
@@ -199,7 +218,7 @@ def test_finecut_media_reference_uses_existing_library_item() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "media_id": media_id,
-        "source_uri": "D:/media/candidate.mp4",
+        "source_uri": _candidate_path(client),
     }
     assert client.get(f"/api/v1/finecut/media/{uuid4()}").status_code == 404
 
@@ -256,13 +275,15 @@ def test_phase4b_resolver_r1_resolves_original_segment_source_to_plan_video() ->
     client, plan, beat = make_client()
     segment_id = uuid4()
     video_id = uuid4()
-    plan.clips = [_rough_clip(beat, segment_id=segment_id, video_id=video_id, source_uri="D:/media/original.mp4")]
-    _add_library_item(client, video_id=video_id, path="D:/media/original.mp4")
+    original = Path(tempfile.mkdtemp(prefix="finecut-media-")) / "original.mp4"
+    original.write_bytes(b"video")
+    plan.clips = [_rough_clip(beat, segment_id=segment_id, video_id=video_id, source_uri=str(original))]
+    _add_library_item(client, video_id=video_id, path=str(original))
 
     response = client.get(f"/api/v1/finecut/plans/{plan.id}/media-resolution/{segment_id}")
 
     assert response.status_code == 200
-    assert response.json() == {"media_id": str(video_id), "source_uri": "D:/media/original.mp4"}
+    assert response.json() == {"media_id": str(video_id), "source_uri": str(original)}
 
 
 def test_phase4b_resolver_r2_resolves_direct_media_source() -> None:
@@ -298,12 +319,12 @@ def test_phase4b_resolver_r4_returns_409_for_conflicting_segment_and_direct_medi
 def test_phase4b_resolver_r5_accepts_same_video_from_both_deterministic_routes() -> None:
     client, plan, beat = make_client()
     shared_id = UUID(str(beat.retrieval_intent["candidate_matrix"][0]["video_id"]))
-    plan.clips = [_rough_clip(beat, segment_id=shared_id, video_id=shared_id, source_uri="D:/media/candidate.mp4")]
+    plan.clips = [_rough_clip(beat, segment_id=shared_id, video_id=shared_id, source_uri=_candidate_path(client))]
 
     response = client.get(f"/api/v1/finecut/plans/{plan.id}/media-resolution/{shared_id}")
 
     assert response.status_code == 200
-    assert response.json() == {"media_id": str(shared_id), "source_uri": "D:/media/candidate.mp4"}
+    assert response.json() == {"media_id": str(shared_id), "source_uri": _candidate_path(client)}
 
 
 def test_local_rematch_is_scoped_and_lock_survives_reload():
@@ -319,13 +340,15 @@ def test_local_rematch_is_scoped_and_lock_survives_reload():
     assert result.status_code == 200
     updated = result.json()
     first, locked = updated["tracks"][0]["clips"]
-    assert first["source_path"] == "D:/media/candidate.mp4"
+    assert first["source_path"] == _candidate_path(client)
     assert first["duration_ms"] == 1000 and first["volume"] == 0.6
     assert first["review_reason"] == "rematched"
     assert locked == doc["tracks"][0]["clips"][1]
     assert client.get(base + "/timeline").json()["tracks"][0]["clips"] == []
-    assert client.put(base + "/timeline", json=updated).status_code == 200
-    assert client.get(base + "/timeline").json() == updated
+    put_response = client.put(base + "/timeline", json=updated)
+    assert put_response.status_code == 200
+    assert put_response.json()["version"] == updated["version"] + 1
+    assert client.get(base + "/timeline").json() == put_response.json()
     assert client.post(base + "/rematch", json={**payload, "document": updated}).json() == updated
     for target in [other.id, uuid4()]:
         assert client.post(base + "/rematch", json={
@@ -336,3 +359,30 @@ def test_local_rematch_is_scoped_and_lock_survives_reload():
     payload["target_ids"].append(str(other.id))
     changed = client.post(base + "/rematch", json=payload).json()["tracks"][0]["clips"]
     assert changed[0] == first and changed[1]["source_path"] == "original.mp4"
+
+
+def test_finecut_timeline_put_conflicts_for_stale_window() -> None:
+    client, plan, _ = make_client()
+    url = f"/api/v1/finecut/plans/{plan.id}/timeline"
+    # Both windows load the same version.
+    window_a = client.get(url).json()
+    window_b = client.get(url).json()
+    assert window_a["version"] == window_b["version"]
+
+    window_a["width"] = 1280
+    saved_a = client.put(url, json=window_a)
+    assert saved_a.status_code == 200
+    assert saved_a.json()["version"] == window_a["version"] + 1
+
+    window_b["width"] = 640
+    saved_b = client.put(url, json=window_b)
+    assert saved_b.status_code == 409
+
+    # The first saver's work was not overwritten.
+    reloaded = client.get(url).json()
+    assert reloaded["width"] == 1280
+    assert reloaded["version"] == saved_a.json()["version"]
+
+    # Saving again from the fresh version succeeds.
+    reloaded["width"] = 1024
+    assert client.put(url, json=reloaded).status_code == 200

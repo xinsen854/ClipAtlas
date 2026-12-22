@@ -23,6 +23,50 @@ from clipatlas import __version__
 
 DEFAULT_PORT = 8765
 
+# Held for the life of the process; closing it (or exiting) releases the
+# single-instance lock.
+_instance_lock_handle = None
+
+
+def _acquire_single_instance_lock(root: Path) -> bool:
+    """Take the per-data-directory lock; False if another instance holds it.
+
+    A second double-click used to start a second server/window against the
+    same data directory, racing settings and library writes. The lock is
+    an OS file lock, so a crashed instance never leaves a stale lock.
+    """
+    global _instance_lock_handle
+    lock_path = root / "data" / ".clipatlas-instance.lock"
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_path, "a+b")  # noqa: SIM115 - held open as the lock
+    except OSError:
+        # Cannot even create the lock file (read-only install dir): do not
+        # brick startup over the guard itself.
+        return True
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    try:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(os.getpid()).encode())
+        handle.flush()
+    except OSError:
+        pass
+    _instance_lock_handle = handle
+    return True
+
 
 def _log(message: str) -> None:
     print(message, flush=True)
@@ -176,6 +220,9 @@ def _redirect_logs(log_dir: Path) -> None:
 def main() -> int:
     root, port = _prepare_environment()
     _redirect_logs(root / "data" / "logs")
+    if not _acquire_single_instance_lock(root):
+        _log("ClipAtlas 已在运行（同一数据目录），本次启动退出，避免双开写坏设置/素材库")
+        return 0
     _log(f"环境就绪：数据目录 {root / 'data'}，端口 {port}")
 
     def _probe(name: str) -> None:

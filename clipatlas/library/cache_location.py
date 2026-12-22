@@ -1,5 +1,6 @@
 """Move existing cache and frame references together, without rebuilding indexes."""
 
+import logging
 import shutil
 import sqlite3
 from contextlib import closing
@@ -10,10 +11,12 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from clipatlas.library.backups import finish_snapshot, snapshot
+from clipatlas.library.backups import discard_snapshot, finish_snapshot, snapshot
 from clipatlas.managed_files import remove_tree, validate_tree
 from clipatlas.settings.models import SettingsPatch
 from clipatlas.settings.store import SettingsStore
+
+logger = logging.getLogger(__name__)
 
 
 class CacheMoveResult(BaseModel):
@@ -56,11 +59,13 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
     validate_tree(destination.parent, stage)
     destination.parent.mkdir(parents=True, exist_ok=True)
     backup = snapshot(db_path, "cache-move", token)
-    old_setting = settings.read_persisted().library_cache_root
     moved = saved_setting = False
+    destination_existed = destination.exists()
     files = 0
-    c = sqlite3.connect(db_path, timeout=10)
+    c = None
     try:
+        old_setting = settings.read_persisted().library_cache_root
+        c = sqlite3.connect(db_path, timeout=10)
         if old_root.exists():
             shutil.copytree(old_root, stage)
             for source in old_root.rglob('*'):
@@ -91,17 +96,52 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
         settings.update(SettingsPatch(library_cache_root=str(destination)))
         saved_setting = True
         c.commit()
-    except BaseException:
-        c.rollback()
+    except BaseException as original:
+        # Every rollback step runs independently: one failing step must not
+        # skip the rest or mask the original error, otherwise settings, DB
+        # frame URIs and the directories end up pointing at each other.
+        errors: list[str] = []
+
+        def step(label, action):
+            try:
+                action()
+            except BaseException as exc:  # keep rolling back the other steps
+                errors.append(f"{label}失败：{exc}")
+                logger.error("Cache move rollback step %s failed: %s", label, exc)
+
+        if c is not None:
+            step("回滚数据库事务", c.rollback)
+            step("关闭数据库连接", c.close)
+            c = None
         if saved_setting:
-            settings.update(SettingsPatch(library_cache_root=old_setting))
+            step("恢复缓存目录设置",
+                 lambda: settings.update(SettingsPatch(library_cache_root=old_setting)))
         if moved:
-            remove_tree(destination.parent, destination)
-        elif stage.exists():
-            remove_tree(destination.parent, stage)
+            step("移除新缓存目录", lambda: remove_tree(destination.parent, destination))
+        else:
+            step("移除暂存目录",
+                 lambda: stage.exists() and remove_tree(destination.parent, stage))
+        if destination_existed:
+            step("恢复空目标目录",
+                 lambda: destination.exists()
+                 or destination.mkdir(parents=True, exist_ok=True))
+        if errors:
+            # Rollback is incomplete, so keep the snapshot for manual
+            # recovery; it stays protected and can be cleared explicitly
+            # from the settings page once the state is reconciled.
+            original.add_note(
+                "缓存迁移回滚未完全成功（" + "；".join(errors)
+                + f"）；数据库备份保留在 {backup} 以便手动恢复")
+        else:
+            # Handled failure, clean rollback: the snapshot must not linger
+            # as a protected whole-database copy nobody can clean up.
+            warning = discard_snapshot(backup)
+            if warning:
+                original.add_note(warning)
         raise
     finally:
-        c.close()
+        if c is not None:
+            c.close()
     warning = None
     try:
         remove_tree(old_root, old_root)

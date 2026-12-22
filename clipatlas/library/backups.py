@@ -21,6 +21,7 @@ class BackupInfo(BaseModel):
     size_bytes: int
     removable_bytes: int
     protected_count: int
+    protected_bytes: int = 0
     warning: str | None = None
 
 
@@ -36,10 +37,11 @@ def snapshot(db: Path, kind: Kind, token: str) -> Path:
     return path
 
 
-def _scan(db: Path) -> tuple[dict[str, list[tuple[int, Path, int]]], int]:
+def _scan(db: Path) -> tuple[dict[str, list[tuple[int, Path, int]]],
+                              list[tuple[str, Path, int]]]:
     pattern = re.compile(re.escape(db.name) + r"\.bak-(cache-move|reset)-[0-9a-f]{32}(\.complete)?")
     groups: dict[str, list[tuple[int, Path, int]]] = {"cache-move": [], "reset": []}
-    protected = 0
+    protected: list[tuple[str, Path, int]] = []
     if db.parent.exists():
         for path in db.parent.iterdir():
             match = pattern.fullmatch(path.name)
@@ -54,7 +56,9 @@ def _scan(db: Path) -> tuple[dict[str, list[tuple[int, Path, int]]], int]:
                 continue
             if not match[2]:
                 # Legacy and interrupted operations cannot reliably be distinguished.
-                protected += 1
+                # They stay out of rotation/manual prune unless the user
+                # explicitly asks to clear protected backups too.
+                protected.append((match[1], path, info.st_size))
                 continue
             groups[match[1]].append((info.st_mtime_ns, path, info.st_size))
     for group in groups.values():
@@ -69,27 +73,62 @@ def backup_info(db: Path) -> BackupInfo:
         return BackupInfo(directory=str(db.parent), count=0, size_bytes=0, removable_bytes=0,
                           protected_count=0, warning=f"无法统计数据库备份：{exc}")
     return BackupInfo(
-        directory=str(db.parent), protected_count=protected,
+        directory=str(db.parent), protected_count=len(protected),
+        protected_bytes=sum(size for _, _, size in protected),
         count=sum(len(group) for group in groups.values()),
         size_bytes=sum(size for group in groups.values() for _, _, size in group),
         removable_bytes=sum(size for group in groups.values() for _, _, size in group[1:]),
     )
 
 
-def prune(db: Path, *, current: Path | None = None, kind: Kind | None = None) -> str | None:
-    """Manual cleanup keeps one per kind; rotation keeps the new snapshot plus two."""
+def prune(db: Path, *, current: Path | None = None, kind: Kind | None = None,
+          include_protected: bool = False) -> str | None:
+    """Manual cleanup keeps one per kind; rotation keeps the new snapshot plus two.
+
+    Protected (unfinished/legacy) snapshots are only removed when the user
+    explicitly opts in via ``include_protected`` -- that is the cleanup entry
+    for backups left behind by a crash, which rotation must never touch.
+    """
     try:
-        groups, _ = _scan(db)
-        for name, group in groups.items():
-            if kind is not None and name != kind:
-                continue
-            keep = KEEP - 1 if current is not None else 1
-            older = [path for _, path, _ in group if path != current]
-            for path in older[keep:]:
-                path.unlink(missing_ok=True)
+        groups, protected = _scan(db)
     except OSError as exc:
         logger.warning("Backup cleanup incomplete: %s", exc)
         return f"部分旧数据库备份未清理：{exc}"
+    targets: list[Path] = []
+    for name, group in groups.items():
+        if kind is not None and name != kind:
+            continue
+        keep = KEEP - 1 if current is not None else 1
+        older = [path for _, path, _ in group if path != current]
+        targets.extend(older[keep:])
+    if include_protected:
+        targets.extend(path for name, path, _ in protected
+                       if kind is None or name == kind)
+    errors = []
+    for path in targets:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            errors.append(f"{path.name}: {exc}")
+    if errors:
+        logger.warning("Backup cleanup incomplete: %s", "; ".join(errors))
+        return "部分旧数据库备份未清理：" + "；".join(errors)
+    return None
+
+
+def discard_snapshot(path: Path) -> str | None:
+    """Delete a snapshot whose operation failed and was rolled back cleanly.
+
+    A handled failure must not leave a protected whole-database copy behind;
+    only a crash (where this never runs) leaves one for explicit cleanup.
+    Returns a warning string instead of raising so rollback never masks the
+    original error.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Failed-operation backup retained at %s: %s", path, exc)
+        return f"失败操作的数据库备份未能删除，保留在 {path}：{exc}"
     return None
 
 

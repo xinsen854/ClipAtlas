@@ -11,6 +11,43 @@ def can_replace_clip(candidate: CandidateItem, clip: Clip) -> bool:
     return candidate.source_out_ms - candidate.source_in_ms >= clip.duration_ms
 
 
+def anchored_source_start(
+    candidate: CandidateItem,
+    duration_ms: int,
+    occupied: list[tuple[int, int]] | tuple[tuple[int, int], ...] = (),
+) -> int | None:
+    """Earliest start whose window keeps the candidate's evidence anchor.
+
+    Mirrors the legal-start interval in roughcut ``evidence.source_window``:
+    starts in ``[max(source_in, anchor_out - duration),
+    min(anchor_in, source_out - duration)]`` retain the complete anchor.
+    Within that interval the earliest start avoiding ``occupied`` windows
+    wins, so a conflict shifts the start instead of dropping the anchor.
+    Without a usable anchor the candidate head is kept, as before. Returns
+    ``None`` when no anchor-retaining start is free.
+    """
+    latest = candidate.source_out_ms - duration_ms
+    if latest < candidate.source_in_ms:
+        return None
+    anchor_in, anchor_out = candidate.anchor_in_ms, candidate.anchor_out_ms
+    if anchor_in is None or anchor_out is None or anchor_out <= anchor_in:
+        lower = upper = candidate.source_in_ms
+    else:
+        lower = max(candidate.source_in_ms, anchor_out - duration_ms)
+        upper = min(anchor_in, latest)
+        if lower > upper:
+            # Anchor longer than the slot (or outside the candidate): pin the
+            # start closest to the anchor head so overlap is maximal.
+            lower = upper = min(max(anchor_in, candidate.source_in_ms), latest)
+    # The earliest feasible start is the interval head or just past an
+    # occupied window's right edge.
+    starts = {lower} | {right for _, right in occupied if lower <= right <= upper}
+    for start in sorted(starts):
+        if not any(start < right and left < start + duration_ms for left, right in occupied):
+            return start
+    return None
+
+
 def replace_clip(
     document: TimelineDocument,
     target_clip_id: UUID,
@@ -29,6 +66,8 @@ def replace_clip(
                 raise ValueError("unlock the clip before editing")
             if not can_replace_clip(candidate, clip):
                 raise ValueError("candidate duration is shorter than timeline slot")
+            start = anchored_source_start(candidate, clip.duration_ms)
+            assert start is not None  # duration checked above
             track.clips[index] = clip.model_copy(
                 update={
                     "review_reason": {
@@ -37,8 +76,8 @@ def replace_clip(
                     }.get(candidate.display_level),
                     "source_id": str(candidate.media_id),
                     "source_path": media.source_uri,
-                    "source_in_ms": candidate.source_in_ms,
-                    "source_out_ms": candidate.source_in_ms + clip.duration_ms,
+                    "source_in_ms": start,
+                    "source_out_ms": start + clip.duration_ms,
                 },
                 deep=True,
             )

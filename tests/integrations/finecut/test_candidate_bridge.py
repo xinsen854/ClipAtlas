@@ -11,6 +11,9 @@ def _row(
     pollution_level: str | None = "clean",
     start_ms: int = 1_000,
     end_ms: int = 4_000,
+    video_id: object = None,
+    preliminary_level: str = "related_candidate",
+    vector_score: float = 0.75,
 ) -> dict[str, object]:
     return {
         "requirement_id": f"req-{match_level}",
@@ -19,7 +22,7 @@ def _row(
         "importance": importance,
         "candidate_type": "window",
         "candidate_id": str(uuid4()),
-        "video_id": str(uuid4()),
+        "video_id": str(video_id or uuid4()),
         "start_ms": start_ms,
         "end_ms": end_ms,
         "anchor_start_ms": 1_500,
@@ -38,8 +41,8 @@ def _row(
         "quantity_score": 0.3,
         "relation_score": 0.2,
         "order_score": 0.1,
-        "vector_score": 0.75,
-        "preliminary_level": "related_candidate",
+        "vector_score": vector_score,
+        "preliminary_level": preliminary_level,
     }
 
 
@@ -119,3 +122,23 @@ def test_candidate_bridge_preserves_existing_matrix_display_evidence() -> None:
     assert item.order_score == row["order_score"]
     assert item.vector_score == row["vector_score"]
     assert item.preliminary_level == row["preliminary_level"]
+
+
+def test_candidate_bridge_dedupes_same_window_keeping_best_requirement_row() -> None:
+    video_id = uuid4()
+    beat = _beat([
+        # Same media + window scored for two requirements of one beat.
+        _row(match_level="DIRECT", video_id=video_id,
+             preliminary_level="unmatched_candidate", vector_score=0.99),
+        _row(match_level="DIRECT", video_id=video_id,
+             preliminary_level="strong_candidate", vector_score=0.10),
+        # Different window of the same media is a distinct candidate.
+        _row(match_level="SUPPORT", video_id=video_id, start_ms=5_000, end_ms=8_000),
+    ])
+
+    items = candidate_list_from_beat(beat).items
+
+    assert len(items) == 2
+    assert items[0].preliminary_level == "strong_candidate"
+    assert items[0].source_in_ms == 1_000
+    assert items[1].source_in_ms == 5_000

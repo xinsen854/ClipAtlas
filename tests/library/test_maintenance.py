@@ -84,8 +84,9 @@ def test_reset_restores_files_and_rows_if_database_transaction_fails(library):
                   "BEGIN SELECT RAISE(ABORT, 'rollback fixture'); END")
     with pytest.raises(sqlite3.IntegrityError, match="rollback fixture"):
         maintenance.reset_analysis()
-    assert len(list(db.parent.glob("*.bak-reset-*"))) == 1
-    assert not list(db.parent.glob("*.complete"))
+    # Handled failure with clean rollback deletes its snapshot instead of
+    # leaving a protected whole-database copy behind every time.
+    assert not list(db.parent.glob("*.bak-reset-*"))
     assert store.get_item(item.id).status.value == "COMPLETED"
     assert all(f.read_bytes() == b"cached analysis" for f in files)
     assert source.read_bytes() == b"original media"

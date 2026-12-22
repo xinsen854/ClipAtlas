@@ -117,19 +117,33 @@ class SequentialLibraryWorker:
         self,
         item: LibraryItem,
         on_stage: Callable[[LibraryItemStatus], None],
+        *,
+        force_reanalyze: bool = False,
     ) -> IngestedVideo:
+        checkpoint_video_id: UUID | None = None
         if self._catalog is not None and self._checkpoints is not None:
-            video_id = self._checkpoints.get_video_id(item.id, item.fingerprint)
-            if video_id is not None:
-                prepared = self._catalog.get_ingested_video(video_id)
+            checkpoint_video_id = self._checkpoints.get_video_id(
+                item.id, item.fingerprint
+            )
+            if checkpoint_video_id is not None and not force_reanalyze:
+                prepared = self._catalog.get_ingested_video(checkpoint_video_id)
                 if prepared is not None:
                     return prepared
 
+        # Explicit reparse must re-probe: the checkpointed duration may be
+        # stale (e.g. indexed before trailing audio was excluded from the
+        # video duration), and returning it would make "重新解析" a no-op
+        # for exactly the fix it is supposed to apply.
         prepared = await self._processor.prepare(
             item_id=item.id,
             source_path=Path(item.source_path),
             on_stage=on_stage,
         )
+        existing_video_id = checkpoint_video_id or (
+            item.video_id if force_reanalyze else None
+        )
+        if existing_video_id is not None and prepared.video.id != existing_video_id:
+            prepared = self._reuse_existing_ids(prepared, existing_video_id)
         if self._catalog is not None:
             root = self._store.get_root(item.root_id)
             item_project = root.project_id if root is not None else None
@@ -137,6 +151,49 @@ class SequentialLibraryWorker:
         if self._checkpoints is not None:
             self._checkpoints.save(item.id, item.fingerprint, prepared.video.id)
         return prepared
+
+    def _reuse_existing_ids(
+        self, prepared: IngestedVideo, existing_video_id: UUID
+    ) -> IngestedVideo:
+        """Keep the original video_id (and unchanged segment ids) on re-probe.
+
+        A fresh prepare mints random ids; saving those would orphan the
+        old catalog record as a duplicate entry. Segments whose time range
+        is unchanged also keep their id so human annotations and embeddings
+        attached to them survive; changed/removed segments get fresh ids
+        and the catalog invalidates the stale rows on save.
+        """
+        old_segments_by_range: dict[tuple[int, int], deque[UUID]] = {}
+        if self._catalog is not None:
+            previous = self._catalog.get_ingested_video(existing_video_id)
+            if previous is not None:
+                for segment in previous.segments:
+                    old_segments_by_range.setdefault(
+                        (segment.start_ms, segment.end_ms), deque()
+                    ).append(segment.id)
+
+        frames_by_segment: dict[UUID, list[str]] = {}
+        segments = []
+        for segment in prepared.segments:
+            reusable = old_segments_by_range.get((segment.start_ms, segment.end_ms))
+            segment_id = reusable.popleft() if reusable else segment.id
+            segments.append(
+                segment.model_copy(
+                    update={"id": segment_id, "video_id": existing_video_id}
+                )
+            )
+            frames_by_segment[segment_id] = prepared.frames_by_segment.get(
+                segment.id, []
+            )
+        return prepared.model_copy(
+            update={
+                "video": prepared.video.model_copy(
+                    update={"id": existing_video_id}
+                ),
+                "segments": segments,
+                "frames_by_segment": frames_by_segment,
+            }
+        )
 
     async def _analyze_and_index_segments(
         self,
@@ -209,7 +266,9 @@ class SequentialLibraryWorker:
         started_at = time.monotonic()
         self.processing_started[item.id] = started_at
         try:
-            prepared = await self._load_or_prepare(item, on_stage)
+            prepared = await self._load_or_prepare(
+                item, on_stage, force_reanalyze=force_reanalyze
+            )
             source = Path(item.source_path)
             stages: dict[str, Awaitable[object]] = {}
             if self._video_indexer is not None:

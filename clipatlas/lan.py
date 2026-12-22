@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import os
 import re
 import socket
 import threading
@@ -107,6 +108,10 @@ def discover() -> list[dict]:
             try:
                 payload, address = sock.recvfrom(2048)
                 info = json.loads(payload)
+                # Anyone on the LAN can answer a broadcast; a malformed
+                # reply (list/int/str JSON) must not crash discovery.
+                if not isinstance(info, dict):
+                    continue
                 if info.get("service") == SERVICE and 1 <= int(info["port"]) <= 65535:
                     url = f"http://{address[0]}:{int(info['port'])}"
                     found[url] = {"name": str(info["name"])[:100], "url": url}
@@ -136,9 +141,27 @@ async def proxy(request: Request, client: httpx.AsyncClient, upstream: str, path
                              headers=forwarded, background=BackgroundTask(response.aclose))
 
 
+def host_info_matches(info: dict | None, data_root: Path) -> bool:
+    """True only if a running host serves exactly this data root/version.
+
+    A host started before a directory change (or by an older build, whose
+    /lan/info carries no data_root) does not match, so the setup window
+    must not report the switch as done while the old library is served.
+    """
+    if not info or info.get("host") is not True:
+        return False
+    if info.get("version") != __version__:
+        return False
+    served = info.get("data_root")
+    if not isinstance(served, str) or not served:
+        return False
+    return os.path.normcase(str(Path(served).resolve())) == os.path.normcase(
+        str(data_root.resolve()))
+
+
 def create_gateway(*, host: bool = False, upstream: str = "http://127.0.0.1:8765",
                    frontend: Path | None = None, history_path: Path | None = None,
-                   transport=None, reveal=None) -> FastAPI:
+                   transport=None, reveal=None, data_root: Path | None = None) -> FastAPI:
     connections: dict[str, str] = {}
     local_files = LocalFiles()
     folder_path = history_path.with_name("local-folder.json") if history_path else None
@@ -198,8 +221,18 @@ def create_gateway(*, host: bool = False, upstream: str = "http://127.0.0.1:8765
                 online = result.status_code == 200 and result.json().get("service") == "clipatlas"
             except (httpx.HTTPError, ValueError):
                 pass
-        return {"service": SERVICE, "name": socket.gethostname(), "host": host,
-                "online": online, "version": __version__}
+        payload = {"service": SERVICE, "name": socket.gethostname(), "host": host,
+                   "online": online, "version": __version__}
+        # The data directory is for the local setup window's switch check;
+        # do not hand the host's filesystem layout to the whole LAN.
+        client_host = request.client.host if request.client else ""
+        try:
+            loopback = ipaddress.ip_address(client_host).is_loopback
+        except ValueError:
+            loopback = client_host == "localhost"
+        if host and data_root is not None and loopback:
+            payload["data_root"] = str(data_root)
+        return payload
 
     if host:
         @app.get("/lan/match/{video_id}")

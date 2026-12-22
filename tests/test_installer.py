@@ -48,3 +48,97 @@ def test_locked_file_returns_to_directory_page(tmp_path):
     error.assert_called_once()
     app._show.assert_called_once_with("dir")
     app._create_shortcuts.assert_not_called()
+
+
+def _make_install(tmp_path, *, old=True):
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    (src / "_internal").mkdir(parents=True)
+    (src / "ClipAtlas.exe").write_bytes(b"NEW-EXE")
+    (src / "_internal" / "a.dll").write_bytes(b"NEW-A")
+    (src / "_internal" / "b.dll").write_bytes(b"NEW-B")
+    (src / "data").mkdir()
+    (src / "data" / "seed").write_text("seed")
+    if old:
+        (dst / "_internal").mkdir(parents=True)
+        (dst / "ClipAtlas.exe").write_bytes(b"OLD-EXE")
+        (dst / "_internal" / "a.dll").write_bytes(b"OLD-A")
+        (dst / "_internal" / "stale.dll").write_bytes(b"STALE")
+        (dst / "data").mkdir()
+        (dst / "data" / "user").write_text("mine")
+        (dst / "notes.txt").write_text("user file")
+    return src, dst
+
+
+def test_upgrade_replaces_files_removes_stale_and_preserves_data(tmp_path):
+    src, dst = _make_install(tmp_path)
+    assert installer.install_tree(src, dst) is None
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"NEW-EXE"
+    assert (dst / "_internal" / "a.dll").read_bytes() == b"NEW-A"
+    assert (dst / "_internal" / "b.dll").read_bytes() == b"NEW-B"
+    assert not (dst / "_internal" / "stale.dll").exists()
+    assert (dst / "data" / "user").read_text() == "mine"
+    assert (dst / "data" / "seed").read_text() == "seed"
+    assert (dst / "notes.txt").read_text() == "user file"
+    assert not list(tmp_path.glob(".dst.*"))  # no staging/rollback leftovers
+
+
+def test_fresh_install(tmp_path):
+    src, dst = _make_install(tmp_path, old=False)
+    assert installer.install_tree(src, dst) is None
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"NEW-EXE"
+    assert (dst / "data" / "seed").read_text() == "seed"
+    assert not list(tmp_path.glob(".dst.*"))
+
+
+def test_locked_old_version_is_rejected_before_any_change(tmp_path):
+    src, dst = _make_install(tmp_path)
+    with patch.object(installer, "_probe_writable",
+                      side_effect=lambda p: p.name != "ClipAtlas.exe"):
+        with pytest.raises(installer.LockedFilesError):
+            installer.install_tree(src, dst)
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"OLD-EXE"
+    assert (dst / "_internal" / "a.dll").read_bytes() == b"OLD-A"
+    assert (dst / "_internal" / "stale.dll").exists()
+    assert not (dst / "_internal" / "b.dll").exists()
+    assert not list(tmp_path.glob(".dst.*"))
+
+
+def test_stage_copy_failure_leaves_old_install_intact(tmp_path):
+    src, dst = _make_install(tmp_path)
+    real_copy2 = installer.shutil.copy2
+    calls = {"n": 0}
+
+    def flaky(s, d, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise PermissionError("disk full mid-copy")
+        return real_copy2(s, d, *args, **kwargs)
+
+    with patch.object(installer.shutil, "copy2", side_effect=flaky):
+        with pytest.raises(PermissionError):
+            installer.install_tree(src, dst)
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"OLD-EXE"
+    assert (dst / "_internal" / "stale.dll").exists()
+    assert not list(tmp_path.glob(".dst.*"))
+
+
+def test_mid_swap_failure_rolls_back_to_old_version(tmp_path):
+    src, dst = _make_install(tmp_path)
+    real_replace = installer.os.replace
+    calls = {"n": 0}
+
+    def flaky(s, d, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 5:  # staging b.dll into place, exe+a.dll already swapped
+            raise PermissionError("locked mid-swap")
+        return real_replace(s, d, *args, **kwargs)
+
+    with patch.object(installer.os, "replace", side_effect=flaky):
+        with pytest.raises(PermissionError, match="locked mid-swap"):
+            installer.install_tree(src, dst)
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"OLD-EXE"
+    assert (dst / "_internal" / "a.dll").read_bytes() == b"OLD-A"
+    assert not (dst / "_internal" / "b.dll").exists()
+    assert (dst / "_internal" / "stale.dll").exists()
+    assert (dst / "data" / "user").read_text() == "mine"
+    assert not list(tmp_path.glob(".dst.*"))

@@ -83,3 +83,28 @@ def test_prepare_environment_keeps_existing_settings(tmp_path: Path, monkeypatch
     assert (config_dir / "settings.json").read_text(encoding="utf-8") == (
         '{"bailian_api_key": "user-saved"}'
     )
+
+
+def test_single_instance_lock_excludes_second_process(tmp_path: Path) -> None:
+    import subprocess
+
+    root = tmp_path / "ClipAtlas"
+    assert portable._acquire_single_instance_lock(root)
+    try:
+        probe = subprocess.run(
+            [sys.executable, "-c",
+             ("import sys; from pathlib import Path;"
+              "from clipatlas.portable import _acquire_single_instance_lock;"
+              "print(_acquire_single_instance_lock(Path(sys.argv[1])))"),
+             str(root)],
+            check=False, capture_output=True, text=True, timeout=60,
+            cwd=str(Path(portable.__file__).resolve().parent.parent),
+        )
+        assert probe.stdout.strip() == "False", probe.stderr
+    finally:
+        portable._instance_lock_handle.close()
+        portable._instance_lock_handle = None
+    # Released with the handle: a later launch can take it again.
+    assert portable._acquire_single_instance_lock(root)
+    portable._instance_lock_handle.close()
+    portable._instance_lock_handle = None

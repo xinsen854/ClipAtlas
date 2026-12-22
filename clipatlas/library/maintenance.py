@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from clipatlas.domain.models import utc_now
-from clipatlas.library.backups import finish_snapshot, snapshot
+from clipatlas.library.backups import discard_snapshot, finish_snapshot, snapshot
 
 
 class LibraryResetResult(BaseModel):
@@ -35,6 +35,7 @@ class LibraryMaintenance:
         token = uuid4().hex
 
         connection = sqlite3.connect(self.db_path, timeout=10)
+        backup: Path | None = None
         moved: list[tuple[Path, Path]] = []
         holding = root / f".reset-{token}"
         try:
@@ -92,12 +93,34 @@ class LibraryMaintenance:
             if connection.execute("PRAGMA foreign_key_check").fetchall():
                 raise ValueError("Foreign key check failed; reset rolled back")
             connection.commit()
-        except BaseException:
-            connection.rollback()
+        except BaseException as original:
+            # Each rollback step runs independently so one failure neither
+            # skips the rest nor masks the original error.
+            errors: list[str] = []
+
+            def step(label, action):
+                try:
+                    action()
+                except BaseException as exc:  # keep rolling back other steps
+                    errors.append(f"{label}失败：{exc}")
+
+            step("回滚数据库事务", connection.rollback)
             for target, saved in reversed(moved):
-                saved.rename(target)
-            if holding.exists():
-                holding.rmdir()
+                step(f"恢复缓存目录 {target.name}", lambda t=target, v=saved: v.rename(t))
+            step("移除暂存目录", lambda: holding.exists() and holding.rmdir())
+            if backup is not None:
+                if errors:
+                    # Incomplete rollback: keep the snapshot for manual
+                    # recovery (protected, explicitly clearable in settings).
+                    original.add_note(
+                        "重置回滚未完全成功（" + "；".join(errors)
+                        + f"）；数据库备份保留在 {backup} 以便手动恢复")
+                else:
+                    # Handled failure with clean rollback must not leave a
+                    # protected whole-database copy behind every time.
+                    warning = discard_snapshot(backup)
+                    if warning:
+                        original.add_note(warning)
             raise
         finally:
             connection.close()

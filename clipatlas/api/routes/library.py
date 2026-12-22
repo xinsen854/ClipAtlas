@@ -51,12 +51,15 @@ class CacheLocationResponse(BaseModel):
 
 class PruneRequest(BaseModel):
     confirm: Literal["PRUNE_LIBRARY_BACKUPS"]
+    # Explicit opt-in to also clear protected (crash-leftover / legacy)
+    # snapshots, which rotation and ordinary manual cleanup never touch.
+    include_protected: bool = False
 
 
 @router.post("/backups/prune", response_model=BackupInfo)
 def prune_backups(request: Request, body: PruneRequest) -> BackupInfo:
     db = cast(LibraryMaintenance, request.app.state.library_maintenance).db_path
-    warning = prune(db)
+    warning = prune(db, include_protected=body.include_protected)
     result = backup_info(db)
     result.warning = warning or result.warning
     return result

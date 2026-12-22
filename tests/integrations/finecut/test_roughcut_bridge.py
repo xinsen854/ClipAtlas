@@ -86,3 +86,27 @@ def test_timeline_from_roughcut_does_not_mutate_plan() -> None:
     timeline_from_roughcut(plan, width=1280, height=720, fps=25.0)
 
     assert plan.model_dump(mode="json") == before
+
+
+def test_review_reason_prefers_schedule_level_over_match_level() -> None:
+    # match_level normalization folds source/reuse into RELATED and can be
+    # DIRECT for related/text_heavy; the schedule is what actually happened.
+    cases = {
+        ("source", "RELATED"): "source",
+        ("reuse", "RELATED"): "reuse",
+        ("generic", "DIRECT"): "generic",
+        ("c_tail", "GENERIC"): "generic",
+        ("related", "DIRECT"): "related",
+        ("text_heavy", "DIRECT"): "related",
+        ("exact", "DIRECT"): None,
+        ("short", "DIRECT"): None,
+        ("exact", "RELATED"): "related",
+        ("exact", None): None,
+    }
+    for (schedule, match), expected in cases.items():
+        plan = make_plan()
+        plan.clips[0].schedule_level = schedule
+        plan.clips[0].match_level = match
+        clip = timeline_from_roughcut(plan).tracks[0].clips[0]
+        assert clip.review_reason == expected, (schedule, match)
+        assert clip.volume == 0.0
