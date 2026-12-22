@@ -130,3 +130,15 @@ def test_project_delete_api_requires_confirmation(project_data):
     assert result.status_code==200 and result.json()['name']=='A'
     assert client.get(f'/api/v1/projects/{a.id}').status_code==404
     assert client.get(f'/api/v1/projects/{b.id}').status_code==200
+
+def test_rotate_completed_snapshots_only(project_data):
+    service, projects, *_ = project_data
+    first = Path(service.delete(projects.create("first").id).backup_directory)
+    manual = first.parent / "manual"
+    manual.mkdir()
+    failed = first.parent / f"{uuid4()}-{uuid4().hex}"
+    failed.mkdir()
+    for n in range(3):
+        service.delete(projects.create(str(n)).id)
+    assert len(list(first.parent.glob("*/.clipatlas-complete"))) == 3
+    assert failed.exists() and manual.exists() and not first.exists()

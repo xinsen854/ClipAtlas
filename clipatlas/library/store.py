@@ -159,8 +159,11 @@ class LibraryStore:
             if existing is not None:
                 # 旧遗留根（project_id 为空）在某项目下重新添加时回填归属。
                 legacy = existing["project_id"] if "project_id" in existing.keys() else None
+                if not existing["enabled"]:
+                    connection.execute("UPDATE library_roots SET enabled=1 WHERE id=?", (existing["id"],))
                 if project_id is not None and not legacy:
                     self._assign_root_project(connection, existing["id"], project_id)
+                if not existing["enabled"] or (project_id is not None and not legacy):
                     existing = connection.execute(
                         "SELECT * FROM library_roots WHERE id = ?",
                         (existing["id"],),
@@ -382,7 +385,7 @@ class LibraryStore:
             row = connection.execute(
                 """
                 SELECT * FROM library_items
-                WHERE status = ?
+                WHERE status = ? AND root_id IN (SELECT id FROM library_roots WHERE enabled=1)
                 ORDER BY created_at, id
                 LIMIT 1
                 """,

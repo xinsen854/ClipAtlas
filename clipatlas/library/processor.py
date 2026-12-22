@@ -74,15 +74,19 @@ class LocalFilePreparationService:
         on_stage(LibraryItemStatus.FRAME_EXTRACTION)
         frame_root = self._cache_root / str(item_id) / "frames"
         frames_by_segment: dict[UUID, list[str]] = {}
-        for segment in segments:
-            frame_paths = await self._frame_extractor.extract(
-                source=source,
-                segment_id=segment.id,
-                start_ms=segment.start_ms,
-                end_ms=segment.end_ms,
-                frame_root=frame_root,
-            )
-            frames_by_segment[segment.id] = [path.resolve().as_uri() for path in frame_paths]
+        try:
+            for segment in segments:
+                frame_paths = await self._frame_extractor.extract(
+                    source=source,
+                    segment_id=segment.id,
+                    start_ms=segment.start_ms,
+                    end_ms=segment.end_ms,
+                    frame_root=frame_root,
+                )
+                frames_by_segment[segment.id] = [path.resolve().as_uri() for path in frame_paths]
+        except BaseException:
+            self.discard_frames(item_id, {s.id for s in segments})
+            raise
 
         return IngestedVideo(
             video=video,
@@ -90,3 +94,21 @@ class LocalFilePreparationService:
             segments=segments,
             frames_by_segment=frames_by_segment,
         )
+
+    def discard_frames(self, item_id: UUID, ids: set[UUID]) -> None:
+        """Only remove generated files in the exact per-item frame directories."""
+        from clipatlas.managed_files import validate_tree
+        import logging
+        import re
+        for segment_id in ids:
+            folder = self._cache_root / str(item_id) / "frames" / str(segment_id)
+            try:
+                validate_tree(self._cache_root, folder)
+                if not folder.exists():
+                    continue
+                for file in folder.iterdir():
+                    if re.fullmatch(r"frame_\d{3}\.jpg|frame_times\.json", file.name):
+                        file.unlink(missing_ok=True)
+                folder.rmdir()
+            except (OSError, ValueError):
+                logging.getLogger(__name__).warning("Could not prune old frame folder %s", segment_id)

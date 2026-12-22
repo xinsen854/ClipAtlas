@@ -35,7 +35,7 @@ class ReadOnlyCatalogStore(CatalogStore):
         self._db_path = db_path.resolve()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self._db_path.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(self._db_path.as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
         return connection
@@ -46,7 +46,7 @@ class ReadOnlyProjectStore(ProjectStore):
         self._db_path = db_path.resolve()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self._db_path.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(self._db_path.as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
         return connection
@@ -57,7 +57,7 @@ class ReadOnlyASRStore(ASRStore):
         self._db_path = db_path.resolve()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self._db_path.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(self._db_path.as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
         return connection
@@ -68,7 +68,7 @@ class ReadOnlyOCRStore(OCRStore):
         self._db_path = db_path.resolve()
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self._db_path.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(self._db_path.as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
         return connection
@@ -91,7 +91,7 @@ def _effective_cache_root(data_root: Path, settings: SettingsStore) -> Path:
     a relative persisted value is relative to the app root (the data
     directory's parent), matching the main app's ``./data/library-cache``.
     """
-    configured = settings.read_persisted().library_cache_root
+    configured = os.getenv("CLIPATLAS_LIBRARY_CACHE_ROOT") or settings.read_persisted().library_cache_root
     if configured and configured.strip():
         path = Path(configured.strip()).expanduser()
         if not path.is_absolute():

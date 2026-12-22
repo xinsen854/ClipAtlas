@@ -102,3 +102,16 @@ async def test_ingest_orchestrates_media_preparation_and_materializes_segments(t
         assert result.frames_by_segment[segment.id] == [
             (tmp_path / "frames" / f"{segment.id}.jpg").resolve().as_uri()
         ]
+
+@pytest.mark.asyncio
+async def test_bad_probe_discards_only_new_upload(tmp_path):
+    from clipatlas.video.storage import LocalVideoStore
+    class BadProbe:
+        async def probe(self, path):
+            raise ValueError("probe failed")
+    keep = tmp_path / "existing.mp4"
+    keep.touch()
+    service = VideoIngestService(LocalVideoStore(tmp_path), BadProbe(), None, None)
+    with pytest.raises(ValueError, match="probe failed"):
+        await service.ingest("bad.mp4", _chunks())
+    assert list(tmp_path.iterdir()) == [keep]

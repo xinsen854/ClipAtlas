@@ -254,12 +254,12 @@ function transformValue(clip: TimelineClip, key: string, fallback: number): numb
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function previewTransform(clip: TimelineClip): string {
+function previewTransform(clip: TimelineClip, width: number, height: number): string {
   const positionX = transformValue(clip, 'position_x', 0)
   const positionY = transformValue(clip, 'position_y', 0)
   const scale = transformValue(clip, 'scale', 1)
   const rotation = transformValue(clip, 'rotation', 0)
-  return `translate(${positionX}px, ${positionY}px) scale(${scale}) rotate(${rotation}deg)`
+  return `translate(${(100 * positionX / width).toFixed(6)}%, ${(100 * positionY / height).toFixed(6)}%) scale(${scale}) rotate(${rotation}deg)`
 }
 
 function sourceDisplayName(clip: TimelineClip, media: MediaReference | null | undefined): string {
@@ -665,7 +665,15 @@ function renderWorkspace(
     video.defaultMuted = true
     video.preload = 'metadata'
     video.style.opacity = String(activePreviewClip.opacity)
-    video.style.transform = previewTransform(activePreviewClip)
+    const { width, height } = state.timeline
+    const canvas = el('div', 'finecut-preview-canvas')
+    canvas.style.width = `min(100%, ${260 * width / height}px)`
+    canvas.style.aspectRatio = `${width} / ${height}`
+    canvas.style.overflow = 'hidden'
+    canvas.style.background = '#000'
+    video.style.height = '100%'
+    video.style.objectFit = 'contain'
+    video.style.transform = previewTransform(activePreviewClip, width, height)
     video.setAttribute(
       'src',
       `/api/v1/videos/${encodeURIComponent(state.previewMedia.media_id)}/source-media`,
@@ -673,7 +681,8 @@ function renderWorkspace(
     video.addEventListener('loadedmetadata', () => handlers.previewLoadedMetadata(video))
     video.addEventListener('timeupdate', () => handlers.previewTimeUpdate(video))
     video.addEventListener('error', () => handlers.previewError(video))
-    preview.append(video)
+    canvas.append(video)
+    preview.append(canvas)
 
     const controls = el('div', 'finecut-preview-controls')
     const play = el('button', 'finecut-action', '播放')
@@ -1888,7 +1897,7 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         mediaId,
         await requestOptionalJson<MediaReference>(
           `/api/v1/finecut/media/${encodeURIComponent(mediaId)}`,
-        ),
+        ).catch(() => null),
       ] as const))
       if (destroyed || state.selectedContextId !== contextId) return
       mediaEntries.forEach(([mediaId, media]) => {

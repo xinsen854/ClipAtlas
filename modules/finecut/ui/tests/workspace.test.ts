@@ -139,7 +139,7 @@ function installFetch(options: { exportError?: string; initial?: typeof timeline
       return response({ media_id: MEDIA_ID, source_uri: 'D:/media/replacement.mp4' })
     }
     if (url.endsWith(`/finecut/media/${UNAVAILABLE_MEDIA_ID}`)) {
-      return response({ detail: 'FineCut media not found' }, 404)
+      return response({ detail: 'Temporary media error' }, 500)
     }
     if (url.endsWith('/finecut/edit/replace') && method === 'POST') {
       const body = JSON.parse(String(init?.body))

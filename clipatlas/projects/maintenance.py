@@ -1,6 +1,8 @@
 """Remove a project's own data, leaving the shared material library untouched."""
 
 import json
+import re
+from contextlib import closing
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlparse
@@ -30,11 +32,13 @@ class ProjectDeletionResult(ProjectDeletionPreview):
 class ProjectMaintenance:
     def __init__(self, *, project_db: Path, narration_db: Path, roughcut_db: Path,
                  rules_db: Path, narration_root: Path, export_root: Path,
-                 library_db: Path | None = None) -> None:
+                 library_db: Path | None = None, director_db: Path | None = None,
+                 finecut_db: Path | None = None) -> None:
         self.databases = {name: path.resolve() for name, path in {
             'projects': project_db, 'narration': narration_db,
             'roughcut': roughcut_db, 'rules': rules_db,
-        }.items()}
+            'library': library_db, 'director': director_db, 'finecut': finecut_db,
+        }.items() if path is not None}
         self.narration_root = narration_root.absolute()
         self.export_root = export_root.absolute()
         self.library_db = library_db
@@ -110,7 +114,7 @@ class ProjectMaintenance:
         backup = self.databases['projects'].parent/'project-backups'/f'{project_id}-{token}'
         backup.mkdir(parents=True)
         for name, path in self.databases.items():
-            with sqlite3.connect(path) as src, sqlite3.connect(backup/f'{name}.sqlite3') as dst:
+            with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(backup/f'{name}.sqlite3')) as dst:
                 src.backup(dst)
         c, a = self._connect()
         moved: list[tuple[Path, Path, Path]] = []
@@ -134,6 +138,13 @@ class ProjectMaintenance:
             for table in ['active_rough_cut_plans','rough_cut_plans']:
                 c.execute(f"DELETE FROM {a['roughcut']}.{table} WHERE project_id=?", (key,))
             c.execute(f"DELETE FROM {a['rules']}.project_rule_packs WHERE project_id=?", (key,))
+            for store, table in [('director', 'auto_director_outlines'), ('finecut', 'timeline_documents')]:
+                if store in a:
+                    c.execute(f'DELETE FROM {a[store]}.{table} WHERE project_id=?', (key,))
+            if 'library' in a:
+                library = a['library']
+                c.execute(f'UPDATE {library}.library_roots SET enabled=0, project_id=NULL WHERE project_id=?', (key,))
+                c.execute(f'UPDATE {library}.catalog_videos SET project_id=NULL WHERE project_id=?', (key,))
             c.execute('DELETE FROM projects WHERE id=?', (key,))
             for alias in set(a.values()):
                 if c.execute(f'PRAGMA {alias}.foreign_key_check').fetchall():
@@ -153,4 +164,28 @@ class ProjectMaintenance:
                 remove_tree(root, holding)
             except (OSError, ValueError):
                 preview.warnings.append(f'项目已删除，部分文件暂被占用，保留于：{holding}')
+        try:
+            self._rotate_backups(backup)
+        except (OSError, ValueError):
+            preview.warnings.append(f'项目已删除，旧备份未完全清理：{backup.parent}')
         return ProjectDeletionResult(**preview.model_dump(), backup_directory=str(backup), plan_ids=plans)
+
+    def _rotate_backups(self, current: Path) -> None:
+        # Never prune interrupted snapshots, legacy backups or user additions.
+        marker = '.clipatlas-complete'
+        (current / marker).write_text(current.name, encoding='ascii')
+        expected = {marker, *(f'{name}.sqlite3' for name in self.databases)}
+        completed = []
+        for path in current.parent.iterdir():
+            if path == current or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-[a-f0-9]{32}', path.name):
+                continue
+            if not (path / marker).is_file():
+                continue
+            validate_tree(current.parent, path)
+            if ({entry.name for entry in path.iterdir()} == expected
+                    and all((path / name).is_file() for name in expected)
+                    and (path / marker).read_bytes() == path.name.encode('ascii')):
+                completed.append(path)
+        completed.sort(key=lambda path: (path / marker).stat().st_mtime_ns, reverse=True)
+        for path in completed[2:]:
+            remove_tree(current.parent, path)

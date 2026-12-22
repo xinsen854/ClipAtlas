@@ -347,3 +347,24 @@ async def test_reparse_updates_trailing_audio_duration_without_duplicating_video
         overlap_ms=0,
     )
     assert [(chunk.start_ms, chunk.end_ms) for chunk in chunks] == [(0, 4_000)]
+
+async def test_segment_failure_drains_siblings(tmp_path):
+    import asyncio
+    prepared = _prepared(tmp_path/'test.mp4')
+    catalog = CatalogStore(tmp_path/'catalog.db')
+    catalog.save_prepared_video(prepared)
+    started, finished = asyncio.Event(), asyncio.Event()
+    class Provider(RevisionBlindProvider):
+        async def analyze_segment(self, request):
+            if request.segment_id == prepared.segments[0].id:
+                await started.wait()
+                raise RuntimeError('fixture')
+            started.set()
+            await asyncio.sleep(.04)
+            finished.set()
+            return await super().analyze_segment(request)
+    worker = SequentialLibraryWorker(store=LibraryStore(tmp_path/'lib.db'),
+        processor=RecordingProcessor(prepared), catalog=catalog, provider=Provider())
+    with pytest.raises(RuntimeError, match='fixture'):
+        await worker._analyze_and_index_segments(prepared)
+    assert finished.is_set()

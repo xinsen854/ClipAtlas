@@ -137,3 +137,21 @@ def test_scanner_skips_symlinked_video(tmp_path: Path) -> None:
 
     assert report.discovered == 0
     assert store.list_items(root_id=root.id, limit=10) == []
+
+def test_scan_error_is_isolated(tmp_path, monkeypatch):
+    from clipatlas.library import scanner
+    store = LibraryStore(tmp_path/'lib.db')
+    for name in ('one', 'two'):
+        d = tmp_path / name
+        d.mkdir()
+        (d/'good.mp4').touch()
+        store.add_root(d)
+    bad = tmp_path/'one'/'bad.mp4'
+    bad.touch()
+    def fingerprint(path, *_):
+        if path == bad:
+            raise PermissionError('temporary')
+        return 'fp'
+    monkeypatch.setattr(scanner, 'fast_fingerprint', fingerprint)
+    report = LocalFolderScanner(store).scan_all()
+    assert report.discovered == 2 and report.skipped == 1

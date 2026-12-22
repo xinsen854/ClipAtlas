@@ -10,6 +10,7 @@ from clipatlas.catalog.store import CatalogStore, VideoAnnotationStats
 from clipatlas.domain.models import SemanticAnnotation, VideoAsset, VideoSegment
 from clipatlas.library.index_progress import VideoIndexProgress
 from clipatlas.video.ingest import VideoIngestService
+from clipatlas.video.storage import UploadTooLarge
 from clipatlas.video.models import IngestedVideo
 
 router = APIRouter(prefix="/api/v1/videos", tags=["videos"])
@@ -88,10 +89,10 @@ async def upload_video(
     file: Annotated[UploadFile, File()],
 ) -> IngestedVideo:
     source_name = file.filename or "upload.bin"
-    return await _service(request).ingest(
-        source_name=source_name,
-        chunks=_upload_chunks(file),
-    )
+    try:
+        return await _service(request).ingest(source_name=source_name, chunks=_upload_chunks(file))
+    except UploadTooLarge as exc:
+        raise HTTPException(413, str(exc)) from exc
 
 
 @router.get("/{video_id}/segments", response_model=SegmentPage)

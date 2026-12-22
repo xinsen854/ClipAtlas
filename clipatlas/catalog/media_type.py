@@ -237,32 +237,31 @@ async def annotate_video(
     segments = store.list_segments(video_id, limit=limit or 100_000, offset=0)
     counts: dict[str, int] = {}
     done = 0
-    sem = asyncio.Semaphore(max(1, concurrency))
+    from clipatlas.concurrency import bounded_map
 
     async def process_segment(segment) -> None:
         nonlocal done
-        async with sem:
-            if not force and store.get_segment_media_type(segment.id) is not None:
-                return
-            frame = _representative_frame(store, segment.id)
-            if frame is None or not frame.is_file():
-                return
-            try:
-                result = await analyzer.classify(frame)
-            except ProviderRequestError:
-                return
-            store.save_segment_media_type(
-                segment_id=segment.id,
-                subject_medium=result.subject_medium,
-                text_ratio=result.text_ratio,
-                text_block_count=result.text_block_count,
-                has_real_subject=result.has_real_subject,
-                basis=f"{analyzer._model} {analyzer._prompt_version}",
-            )
-            counts[result.subject_medium] = counts.get(result.subject_medium, 0) + 1
-            done += 1
+        if not force and store.get_segment_media_type(segment.id) is not None:
+            return
+        frame = _representative_frame(store, segment.id)
+        if frame is None or not frame.is_file():
+            return
+        try:
+            result = await analyzer.classify(frame)
+        except ProviderRequestError:
+            return
+        store.save_segment_media_type(
+            segment_id=segment.id,
+            subject_medium=result.subject_medium,
+            text_ratio=result.text_ratio,
+            text_block_count=result.text_block_count,
+            has_real_subject=result.has_real_subject,
+            basis=f"{analyzer._model} {analyzer._prompt_version}",
+        )
+        counts[result.subject_medium] = counts.get(result.subject_medium, 0) + 1
+        done += 1
 
-    await asyncio.gather(*(process_segment(seg) for seg in segments))
+    await bounded_map(segments, process_segment, concurrency=max(1, concurrency))
     counts["_annotated"] = done
     return counts
 

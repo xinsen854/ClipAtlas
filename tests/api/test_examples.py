@@ -25,3 +25,44 @@ def test_examples_are_local_repeatable_and_searchable_without_key(tmp_path, monk
         assert all(hit['embedding_dimensions'] == 0 for hit in hits)
         other = client.post('/api/v1/projects', json={'name': '隔离项目'}).json()['id']
         assert client.get('/api/v1/search/local', params={'q': '白色', 'project_id': other}).json() == []
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='FFmpeg required')
+async def test_examples_reparse_migrate_and_delete(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import UUID
+    from pathlib import Path
+    from clipatlas.api.routes.examples import import_examples
+    from clipatlas.library.cache_location import move_library_cache
+    from clipatlas.settings.store import SettingsStore
+    monkeypatch.chdir(tmp_path)
+    for key in list(__import__('os').environ):
+        if key.startswith('CLIPATLAS_') or key == 'DASHSCOPE_API_KEY':
+            monkeypatch.delenv(key)
+    app = create_app()
+    state = app.state
+    project = await import_examples(SimpleNamespace(app=app))
+    item = state.library_store.list_items(limit=1)[0]
+    cache = state.library_maintenance.cache_root.resolve()
+    frames = cache / str(item.id) / 'frames'
+    initial = len(list(frames.rglob('*.jpg')))
+    assert initial == 3
+    for _ in range(2):
+        await state.library_worker.reparse_item(item.id)
+        assert state.library_store.get_item(item.id).status == 'COMPLETED'
+        assert len(list(frames.rglob('*.jpg'))) == initial > 0
+    move_library_cache(state.library_maintenance.db_path, cache, tmp_path/'new',
+                       SettingsStore(tmp_path/'settings.json', environment={}))
+    import sqlite3
+    maintenance = state.project_maintenance
+    keys = [project['project_id'], str(state.project_store.create('keep').id)]
+    for key in keys:
+        with sqlite3.connect(maintenance.databases['director']) as db:
+            db.execute("INSERT INTO auto_director_outlines VALUES (?,?,1,'draft','{}','now',NULL)", (key,key))
+        with sqlite3.connect(maintenance.databases['finecut']) as db:
+            db.execute("INSERT INTO timeline_documents VALUES (?,?,'{}')", (key,key))
+    maintenance.delete(UUID(keys[0]))
+    for store, table in [('finecut','timeline_documents'), ('director','auto_director_outlines')]:
+        with sqlite3.connect(maintenance.databases[store]) as db:
+            assert db.execute(f'SELECT project_id FROM {table}').fetchall() == [(keys[1],)]
+    assert Path(item.source_path).exists()
+    assert not state.library_store.list_roots(enabled_only=True)

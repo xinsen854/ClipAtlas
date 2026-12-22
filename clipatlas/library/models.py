@@ -44,6 +44,7 @@ class LibraryItem(BaseModel):
 
 
 class ScanReport(BaseModel):
+    skipped: int = 0
     discovered: int = 0
     changed: int = 0
     missing: int = 0
@@ -51,6 +52,7 @@ class ScanReport(BaseModel):
 
     def add(self, other: "ScanReport") -> "ScanReport":
         return ScanReport(
+            skipped=self.skipped + other.skipped,
             discovered=self.discovered + other.discovered,
             changed=self.changed + other.changed,
             missing=self.missing + other.missing,

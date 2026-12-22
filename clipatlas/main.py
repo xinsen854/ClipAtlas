@@ -183,6 +183,9 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
             api_key=bailian_api_key,
             base_url=derive_bailian_endpoints(bailian_base_url).openai_compatible,
         )
+    outline_store = StoryOutlineStore(
+        Path(os.getenv("CLIPATLAS_DIRECTOR_DB", "./data/director/director.sqlite3"))
+    )
     app.state.story_director_service = StoryDirectorService(
         evidence_builder=StoryEvidenceBuilder(
             library_store=library_runtime.store,
@@ -191,14 +194,7 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
             ocr_store=app.state.library_ocr_store,
         ),
         analyzer=story_analyzer,
-        store=StoryOutlineStore(
-            Path(
-                os.getenv(
-                    "CLIPATLAS_DIRECTOR_DB",
-                    "./data/director/director.sqlite3",
-                )
-            )
-        ),
+        store=outline_store,
     )
 
     app.state.hybrid_search_service = build_hybrid_search_service(
@@ -302,6 +298,8 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
         narration_root=narration_runtime.root,
         export_root=Path(os.getenv('CLIPATLAS_EXPORT_ROOT', './data/exports')),
         library_db=library_db_path,
+        director_db=outline_store._db_path,
+        finecut_db=finecut_timeline_store._db_path,
     )
 
     generated_artifact_registry = GeneratedArtifactRegistry()

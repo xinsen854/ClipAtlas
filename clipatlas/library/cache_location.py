@@ -44,6 +44,8 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
         raise ValueError('新旧缓存目录不能互相包含，也不能包含数据库')
     if destination.exists() and any(destination.iterdir()):
         raise ValueError('请选择一个空目录，避免覆盖其他文件')
+    legacy = old_root / 'examples-v1'
+    preserve_samples = (legacy / 'project.json').is_file()
     with closing(sqlite3.connect(db_path)) as c:
         if c.execute("SELECT 1 FROM library_items WHERE status IN ('PROBING','SCENE_DETECTION','FRAME_EXTRACTION') LIMIT 1").fetchone():
             raise ValueError('素材正在处理，请完成后再迁移缓存')
@@ -52,7 +54,9 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
             parsed = urlparse(uri)
             if parsed.scheme == 'file':
                 sources.append(Path(url2pathname(parsed.path)).resolve())
-        if any(source.is_relative_to(old_root) or source.is_relative_to(destination) for source in sources):
+        if any(source.is_relative_to(destination) or
+               (source.is_relative_to(old_root) and not (preserve_samples and source.is_relative_to(legacy)))
+               for source in sources):
             raise ValueError('缓存目录包含原始素材，拒绝迁移或删除原文件')
     token = uuid4().hex
     stage = destination.parent/f'.clipatlas-cache-move-{token}'
@@ -67,8 +71,12 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
         old_setting = settings.read_persisted().library_cache_root
         c = sqlite3.connect(db_path, timeout=10)
         if old_root.exists():
-            shutil.copytree(old_root, stage)
+            def skip_samples(folder, names):
+                return {'examples-v1'} if preserve_samples and Path(folder) == old_root else set()
+            shutil.copytree(old_root, stage, ignore=skip_samples)
             for source in old_root.rglob('*'):
+                if preserve_samples and source.is_relative_to(legacy):
+                    continue
                 if source.is_file():
                     copied = stage/source.relative_to(old_root)
                     if not copied.is_file() or copied.stat().st_size != source.stat().st_size:
@@ -154,7 +162,17 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
             c.close()
     warning = None
     try:
-        remove_tree(old_root, old_root)
+        if preserve_samples:
+            # Never remove the original sample folder or rewrite saved timeline URIs.
+            for child in old_root.iterdir():
+                if child == legacy:
+                    continue
+                if child.is_dir():
+                    remove_tree(old_root, child)
+                else:
+                    child.unlink()
+        else:
+            remove_tree(old_root, old_root)
     except (OSError, ValueError):
         warning = f'迁移成功，但旧目录部分文件被占用，请重启后检查：{old_root}'
     backup, cleanup = finish_snapshot(db_path, backup, "cache-move")

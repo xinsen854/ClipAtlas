@@ -41,3 +41,16 @@ async def test_local_store_uses_bin_for_unsafe_extension(tmp_path) -> None:
 
     assert result.path.name == "source.bin"
     assert result.path.read_bytes() == b"payload"
+
+async def test_reject_large_and_failed_uploads(tmp_path):
+    from unittest.mock import AsyncMock
+    from clipatlas.video.ingest import VideoIngestService
+    from clipatlas.video.storage import UploadTooLarge
+    store = LocalVideoStore(tmp_path, max_bytes=4)
+    with pytest.raises(UploadTooLarge):
+        await store.save(uuid4(), 'test.mp4', _chunks(b'abc', b'de'))
+    probe = AsyncMock()
+    probe.probe.side_effect = ValueError('bad media')
+    with pytest.raises(ValueError):
+        await VideoIngestService(store, probe, None, None).ingest('test.mp4', _chunks(b'abc'))
+    assert not list(tmp_path.iterdir())

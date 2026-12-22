@@ -220,3 +220,11 @@ def test_lan_library_health_reports_package_version(tmp_path: Path) -> None:
         tmp_path, tmp_path / "data" / "library-cache", configured=False)
     health = TestClient(app).get("/health").json()
     assert health == {"status": "ok", "service": "clipatlas", "version": __version__}
+
+def test_lan_environment_root_with_special_paths(tmp_path, monkeypatch):
+    base = tmp_path/'片库 #01'
+    cache = base/'外置 #cache'
+    monkeypatch.setenv('CLIPATLAS_LIBRARY_CACHE_ROOT', str(cache))
+    app, video = _lan_app_with_frame(base, cache, configured=False)
+    assert app.state.cache_root == cache
+    assert TestClient(app).get(f'/api/v1/videos/{video}/index-thumbnail?timestamp_ms=0').content == b'frame-bytes'

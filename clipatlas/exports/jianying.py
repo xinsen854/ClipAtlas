@@ -244,6 +244,7 @@ def _finite_float(value: object) -> float | None:
 def _clip_effects(
     clip: otio.schema.Clip,
     *,
+    label: str,
     canvas_width: int,
     canvas_height: int,
     warnings: list[str],
@@ -259,7 +260,6 @@ def _clip_effects(
     if not finecut:
         return 0.0, None
 
-    label = clip.name or "clip"
     volume = _finite_float(finecut.get("volume"))
     if volume is None or volume < 0:
         if "volume" in finecut:
@@ -393,6 +393,7 @@ class PyJianYingDraftBackend:
             duration_us = _otio_time_to_us(source_range.duration)
             volume, clip_settings = _clip_effects(
                 item,
+                label=f"镜头 {len(video_entries) + 1}（{target_start_us / 1_000_000:.2f} 秒）",
                 canvas_width=(
                     canvas_width
                     if isinstance(canvas_width, int) and canvas_width > 0

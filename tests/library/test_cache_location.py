@@ -205,3 +205,18 @@ def test_cache_settings_failure_after_write(cache_data, tmp_path, monkeypatch):
     assert list(db.parent.glob('*.bak-cache-move-*'))
     assert caught.value.__notes__
     assert old.exists()
+
+def test_legacy_sample_root_keeps_originals(cache_data, tmp_path):
+    db, old, settings, _ = cache_data
+    samples = old/'examples-v1'
+    samples.mkdir()
+    (samples/'project.json').write_text('{}')
+    sample = samples/'blue.mp4'
+    sample.write_bytes(b'old sample')
+    lib = LibraryStore(db)
+    root = lib.add_root(samples)
+    lib.save_observation(root.id, sample, 10, 1, 'sample')
+    move_library_cache(db, old, tmp_path/'new', settings)
+    assert sample.read_bytes() == b'old sample'
+    assert lib.get_item_by_path(sample)
+    assert not (tmp_path/'new'/'examples-v1').exists()
