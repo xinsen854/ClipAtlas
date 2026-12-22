@@ -142,3 +142,9 @@ def test_mid_swap_failure_rolls_back_to_old_version(tmp_path):
     assert (dst / "_internal" / "stale.dll").exists()
     assert (dst / "data" / "user").read_text() == "mine"
     assert not list(tmp_path.glob(".dst.*"))
+
+@pytest.mark.skipif(__import__('sys').platform != 'win32', reason='Windows image file lock')
+def test_running_executable_is_not_writable():
+    import sys
+    from pathlib import Path
+    assert not installer._probe_writable(Path(sys.executable))

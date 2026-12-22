@@ -87,3 +87,9 @@ def test_host_is_running_checks_data_root_and_version(tmp_path: Path, monkeypatc
     payload = {"host": True, "version": "1.0.4"}  # older build, no data_root
     assert lan_desktop.host_is_running()
     assert not lan_desktop.host_is_running(tmp_path)
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Native Windows shell')
+def test_real_windows_shortcut(tmp_path):
+    link = tmp_path / "剪辑师's ClipAtlas.lnk"
+    lan_desktop.make_shortcut(link, Path(sys.executable), "--version")
+    assert link.is_file() and link.stat().st_size > 0

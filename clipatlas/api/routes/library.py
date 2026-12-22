@@ -101,7 +101,10 @@ async def change_cache_location(request: Request, body: CacheLocationRequest) ->
         try:
             return await drain_on_cancel(migrate())
         except (ValueError, OSError, sqlite3.Error) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            notes = getattr(exc, "__notes__", [])
+            if notes:
+                request.app.state.cache_restart_required = True
+            raise HTTPException(status_code=409, detail="；".join([str(exc), *notes])) from exc
         finally:
             if not was_paused and not getattr(request.app.state, 'cache_restart_required', False):
                 supervisor.resume()

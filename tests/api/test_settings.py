@@ -162,7 +162,7 @@ def test_connection_probe_uses_saved_or_environment_key_when_input_is_blank(
     client, store = _client(tmp_path, monkeypatch)
     probe = RecordingProbe()
     client.app.state.service_probe = probe
-    store.update(SettingsPatch(embedding_api_key="saved-embedding-secret"))
+    store.update(SettingsPatch(embedding_api_key="saved-embedding-secret", embedding_base_url="https://provider.example/v1", speech_base_url="https://provider.example/tts"))
 
     saved_response = client.post(
         "/api/v1/settings/test-connection",
@@ -236,3 +236,17 @@ def test_model_listing_uses_local_probe_and_never_echoes_key(tmp_path: Path, mon
     assert response.json() == {"supported": True, "models": ["model-a", "model-b"]}
     assert probe.model_requests[0].api_key == "typed-secret"
     assert "typed-secret" not in json.dumps(response.json())
+
+def test_local_request_boundary(tmp_path, monkeypatch):
+    client, store = _client(tmp_path, monkeypatch)
+    assert client.get('http://127.0.0.1:8000/api/v1/settings').status_code == 200
+    assert client.get('http://untrusted.invalid/api/v1/settings').status_code == 403
+    assert client.post('http://localhost/api/v1/library/processing/pause',
+                       headers={'Origin': 'https://other.invalid'}).status_code == 403
+    store.update(SettingsPatch(embedding_api_key='fixture'))
+    probe = RecordingProbe()
+    client.app.state.service_probe = probe
+    response = client.post('/api/v1/settings/test-connection',json={
+        'service':'embedding','provider':'fixture','model':'test','base_url':'https://other.invalid'})
+    assert response.status_code == 400
+    assert not probe.connection_requests

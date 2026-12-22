@@ -87,18 +87,14 @@ def _resolve_export_options(
     entry_title: str | None = None
     export_ratio = "16:9"
     if plan is not None and narration_store is not None:
-        for summary in narration_store.list_batches(plan.project_id, limit=100, offset=0):
-            batch = narration_store.get_batch(summary.id)
-            if batch is None:
-                continue
+        batch = narration_store.batch_for_plan(plan.project_id, plan_id)
+        if batch is not None:
             for entry in batch.entries:
                 if entry.plan_id == plan_id:
                     entry_text = entry.text
                     entry_title = entry.title
                     export_ratio = batch.export_ratio or "16:9"
                     break
-            if entry_text is not None:
-                break
 
     width, height = export_ratio_resolution(export_ratio)
     if body.width is not None:

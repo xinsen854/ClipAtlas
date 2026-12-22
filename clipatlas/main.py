@@ -1,10 +1,12 @@
 import asyncio
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from clipatlas import __version__
 from clipatlas.api.errors import register_error_handlers
@@ -90,6 +92,19 @@ def create_app(registry: ProviderRegistry | None = None) -> FastAPI:
     app = FastAPI(title="ClipAtlas API", version=__version__, lifespan=_lifespan)
     app.include_router(examples_router)
     install_maintenance_gate(app)
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        hosts = request.headers.getlist("host")
+        origins = request.headers.getlist("origin")
+        host = hosts[0].lower() if len(hosts) == 1 else ""
+        local = re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
+        # Starlette's in-process transport has a synthetic peer, never a TCP address.
+        in_process = request.client and request.client.host == "testclient" and host == "testserver"
+        if not (local or in_process) or (origins and origins != [f"{request.scope['scheme']}://{host}"]):
+            return JSONResponse({"detail": "仅允许本机同源访问"}, status_code=403)
+        return await call_next(request)
+
 
     app.state.settings_store = build_settings_store()
     app.state.settings_store.apply_missing_environment()

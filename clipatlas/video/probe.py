@@ -112,15 +112,9 @@ class MediaProbe:
         try:
             # An audio tail can extend the container past the final video frame.
             # Using that tail for cuts forces Jianying to slow the last shot.
-            # The picture ends at start_time + duration: TS/screen recordings
-            # can start the video stream well after 0, and ignoring that
-            # offset truncates the tail and shifts every cut.
+            # Stream timestamps may have a nonzero origin; duration is an interval.
             stream_duration = _stream_seconds(video_stream, "duration")
-            if stream_duration is not None and stream_duration > 0:
-                start_time = max(_stream_seconds(video_stream, "start_time") or 0.0, 0.0)
-                duration_ms = round((start_time + stream_duration) * 1000)
-            else:
-                duration_ms = 0
+            duration_ms = round(stream_duration * 1000) if stream_duration else 0
             if duration_ms <= 0:
                 duration_ms = round(float(media_format["duration"]) * 1000)
             width = int(video_stream["width"])

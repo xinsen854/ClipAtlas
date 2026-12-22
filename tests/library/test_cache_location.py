@@ -183,9 +183,8 @@ def test_rollback_step_failure_neither_masks_original_nor_skips_rest(cache_data,
     destination=tmp_path/'new'
     with pytest.raises(OSError,match='commit boom') as caught:
         move_library_cache(db,old,destination,settings)
-    # Original error surfaces; destination removal still ran despite the
-    # settings-restore failure; DB frame URI rolled back to the old cache.
-    assert not destination.exists()
+    # A failed restore can leave settings pointing at the new cache.
+    assert destination.exists() and old.exists()
     with sqlite3.connect(db) as c:
         assert c.execute('SELECT uri FROM catalog_segment_frames').fetchone()[0]==(old/'frames'/'a b.jpg').as_uri()
     # Incomplete rollback keeps exactly one backup for manual recovery and
@@ -193,3 +192,16 @@ def test_rollback_step_failure_neither_masks_original_nor_skips_rest(cache_data,
     backups=list(tmp_path.glob('*.bak-cache-move-*'))
     assert len(backups)==1
     assert any(str(backups[0]) in note for note in caught.value.__notes__)
+
+def test_cache_settings_failure_after_write(cache_data, tmp_path, monkeypatch):
+    db, old, settings, _ = cache_data
+    original = settings.update
+    def uncertain(patch):
+        original(patch)
+        raise OSError('uncertain write')
+    monkeypatch.setattr(settings, 'update', uncertain)
+    with pytest.raises(OSError, match='uncertain write') as caught:
+        move_library_cache(db, old, tmp_path/'target', settings)
+    assert list(db.parent.glob('*.bak-cache-move-*'))
+    assert caught.value.__notes__
+    assert old.exists()

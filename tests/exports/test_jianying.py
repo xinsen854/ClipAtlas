@@ -312,11 +312,13 @@ def test_export_preserves_existing_draft(tmp_path: Path) -> None:
     sentinel = existing / "user-edits.txt"
     sentinel.write_text("preserve user edits", encoding="utf-8")
 
-    with pytest.raises(JianyingConfigurationError, match="already exists"):
-        PyJianYingDraftBackend().export(
+    for n in (2, 3):
+        exported = PyJianYingDraftBackend().export(
             _portable_timeline(video_path, audio_path),
             draft_name=existing.name, settings=settings,
         )
+        assert exported.draft_name == f"Existing draft-{n}"
+        assert (exported.output_path / "draft_content.json").is_file()
     assert sentinel.read_text(encoding="utf-8") == "preserve user edits"
     assert list(existing.iterdir()) == [sentinel]
 
@@ -414,3 +416,18 @@ def test_jianying_export_maps_studio_effects_and_warns_on_unsupported(
     assert len(artifact.warnings) == 2
     assert any("skew_x" in warning for warning in artifact.warnings)
     assert any("特效" in warning for warning in artifact.warnings)
+
+def test_failed_export_leaves_no_draft(tmp_path, monkeypatch):
+    from clipatlas.exports.errors import JianyingWriteError
+    import pyJianYingDraft as draft
+    video, audio = tmp_path / 'a.png', tmp_path / 'a.wav'
+    _write_png(video)
+    _write_silent_wav(audio, 3000)
+    settings = JianyingExportSettings(draft_root=tmp_path / 'drafts')
+    def fail(*args):
+        raise OSError('injected')
+    monkeypatch.setattr(draft.ScriptFile, 'save', fail)
+    with pytest.raises(JianyingWriteError):
+        PyJianYingDraftBackend().export(_portable_timeline(video, audio),
+                                      draft_name='unfinished', settings=settings)
+    assert not list(settings.draft_root.iterdir())

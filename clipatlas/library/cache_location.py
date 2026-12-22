@@ -59,7 +59,7 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
     validate_tree(destination.parent, stage)
     destination.parent.mkdir(parents=True, exist_ok=True)
     backup = snapshot(db_path, "cache-move", token)
-    moved = saved_setting = False
+    moved = saved_setting = writing_setting = committing = False
     destination_existed = destination.exists()
     files = 0
     c = None
@@ -93,8 +93,10 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
                 c.execute('UPDATE catalog_segment_frames SET uri=? WHERE rowid=?', (replacement,rowid))
         if c.execute('PRAGMA foreign_key_check').fetchall():
             raise ValueError('缓存迁移后的外键检查失败')
+        writing_setting = True
         settings.update(SettingsPatch(library_cache_root=str(destination)))
         saved_setting = True
+        committing = True
         c.commit()
     except BaseException as original:
         # Every rollback step runs independently: one failing step must not
@@ -113,10 +115,18 @@ def move_library_cache(db_path: Path, old_root: Path, destination: Path,
             step("回滚数据库事务", c.rollback)
             step("关闭数据库连接", c.close)
             c = None
-        if saved_setting:
+        uncertain = committing
+        if writing_setting and not saved_setting:
+            try:
+                uncertain = settings.read_persisted().library_cache_root != old_setting
+            except Exception:
+                uncertain = True
+        if saved_setting or uncertain:
             step("恢复缓存目录设置",
                  lambda: settings.update(SettingsPatch(library_cache_root=old_setting)))
-        if moved:
+        if uncertain:
+            errors.append("写入结果不确定，已保留新旧缓存，请核对设置和数据库后再清理")
+        if moved and not errors:
             step("移除新缓存目录", lambda: remove_tree(destination.parent, destination))
         else:
             step("移除暂存目录",

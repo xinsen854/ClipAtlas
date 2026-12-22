@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import tempfile
+from uuid import uuid4
+from pydantic import ValidationError
 import threading
 from collections.abc import MutableMapping
 from pathlib import Path
@@ -134,6 +136,9 @@ class SettingsStore:
         # preserved verbatim on unrelated saves until the user clears or
         # replaces that field (returning to the original account can then
         # still read them).
+        self._extra: dict[str, Any] = {}
+        self._warning: str | None = None
+        self._damaged = False
         self._unreadable_secrets: dict[str, dict[str, Any]] = {}
 
     @property
@@ -168,10 +173,31 @@ class SettingsStore:
 
     def _read_persisted_locked(self) -> PersistedSettings:
         self._unreadable_secrets = {}
+        self._extra = {}
+        self._warning = None
+        self._damaged = False
         if not self._path.exists():
             return PersistedSettings()
-        payload = json.loads(self._path.read_text(encoding="utf-8"))
-        return self._decode(payload)
+        try:
+            payload = json.loads(self._path.read_text(encoding="utf-8-sig"))
+            if not isinstance(payload, dict):
+                raise ValueError("configuration must be an object")
+        except ValueError:
+            self._damaged = True
+            self._warning = "设置文件损坏，已使用默认值。重新保存时会先备份原文件。"
+            return PersistedSettings()
+        self._extra = {k: v for k, v in payload.items() if k not in PersistedSettings.model_fields}
+        if self._extra:
+            self._warning = "设置中有当前版本不识别的字段，已保留。"
+        known = {k: v for k, v in payload.items() if k not in self._extra}
+        try:
+            return self._decode(known)
+        except ValidationError as exc:
+            self._damaged = True
+            self._warning = "部分设置格式不正确，已保留可读项。重新保存时会先备份原文件。"
+            for error in exc.errors(include_input=False):
+                known.pop(error["loc"][0], None)
+            return self._decode(known)
 
     def _decode(self, payload: dict[str, Any]) -> PersistedSettings:
         decoded = payload.copy()
@@ -198,8 +224,12 @@ class SettingsStore:
             return
         try:
             payload = json.loads(self._path.read_text(encoding="utf-8"))
-            if any(isinstance(payload.get(k), str) and payload[k] for k in _SECRET_FIELDS):
-                self._write_atomic(self._decode(payload))
+            if isinstance(payload, dict) and any(
+                isinstance(payload.get(k), str) and payload[k] for k in _SECRET_FIELDS
+            ):
+                persisted = self._read_persisted_locked()
+                if not self._damaged:
+                    self._write_atomic(persisted)
         except (OSError, ValueError, protection.SecretStorageError) as exc:
             # Optional encryption must not become a startup hard gate: keep
             # reading the legacy plaintext this run and warn. The file is
@@ -345,6 +375,7 @@ class SettingsStore:
             speech_api_key_configured=speech_configured,
             speech_api_key_source=speech_source,
             unreadable_secret_fields=self.unreadable_secret_fields,
+            configuration_warning=self._warning,
         )
 
     def _resolve_bailian_secret(self) -> str | None:
@@ -451,7 +482,14 @@ class SettingsStore:
             # Verify before replacing legacy settings. Never fall back to plaintext.
             if self._decode(payload) != persisted:
                 raise protection.SecretStorageError("密钥加密校验失败，配置未更新。")
-        content = json.dumps(payload, ensure_ascii=False, indent=2)
+        if self._damaged and self._path.exists():
+            # Only explicit saves replace damaged files. LAN reads never write backups.
+            backup = self._path.with_name(f"{self._path.name}.{uuid4().hex}.bak")
+            with backup.open("xb") as target:
+                target.write(self._path.read_bytes())
+                target.flush()
+                os.fsync(target.fileno())
+        content = json.dumps({**self._extra, **payload}, ensure_ascii=False, indent=2)
         temp_path = None
         try:
             with tempfile.NamedTemporaryFile(

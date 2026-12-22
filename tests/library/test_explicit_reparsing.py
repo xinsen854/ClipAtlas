@@ -255,8 +255,9 @@ def _prepared_ranges(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_role", [False, True])
 async def test_reparse_updates_trailing_audio_duration_without_duplicating_video(
-    tmp_path: Path,
+    tmp_path: Path, with_role: bool,
 ) -> None:
     # Indexed before the trailing-audio fix: container duration 10s with a
     # slow-motion tail segment. Re-probe reports the 8s picture duration.
@@ -295,6 +296,9 @@ async def test_reparse_updates_trailing_audio_duration_without_duplicating_video
         revision=1,
     )
     catalog.save_annotation(human)
+    if with_role:
+        from clipatlas.catalog.segment_roles import SegmentFallbackRoleStore
+        SegmentFallbackRoleStore(catalog).set_role(stale.segments[-1].id, "generic")
     for start, end in ((0, 4_000), (4_000, 10_000)):
         catalog.save_video_chunk_embedding(
             VideoChunkEmbedding(

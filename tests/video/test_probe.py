@@ -146,7 +146,7 @@ async def test_probe_skips_attached_pic_cover_stream() -> None:
 
 
 @pytest.mark.asyncio
-async def test_probe_adds_stream_start_time_to_duration() -> None:
+async def test_probe_does_not_add_timestamp_origin_to_duration() -> None:
     payload = {
         "format": {"duration": "12.000000"},
         "streams": [
@@ -166,4 +166,4 @@ async def test_probe_adds_stream_start_time_to_duration() -> None:
 
     result = await probe.probe(Path("recording.ts"))
 
-    assert result.duration_ms == 11_400
+    assert result.duration_ms == 10_000

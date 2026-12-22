@@ -25,7 +25,7 @@ async def test_maintenance_cannot_race_active_writes_and_cache_restart_blocks_wr
     @app.get('/read')
     async def read():return {'ok':True}
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://localhost') as client:
         active=asyncio.create_task(client.post('/work'))
         await entered.wait()
         assert (await client.delete('/api/v1/projects/one')).status_code==409

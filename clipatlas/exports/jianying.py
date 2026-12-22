@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from fractions import Fraction
+from tempfile import TemporaryDirectory
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -449,11 +450,13 @@ class PyJianYingDraftBackend:
         narration_path = _media_path(narration_item)
 
         draft_root = settings.draft_root.expanduser().resolve()
+        stage = None
         try:
             draft_root.mkdir(parents=True, exist_ok=True)
-            folder = draft.DraftFolder(str(draft_root))
+            stage = TemporaryDirectory(dir=draft_root, prefix=".clipatlas-")
+            folder = draft.DraftFolder(stage.name)
             script = folder.create_draft(
-                draft_name,
+                "draft",
                 settings.width,
                 settings.height,
                 allow_replace=False,
@@ -555,6 +558,23 @@ class PyJianYingDraftBackend:
                     total_duration_us=total_duration_us,
                 )
             script.save()
+            # Publish only a complete project. Never overwrite an editor's old draft.
+            source = Path(stage.name) / "draft"
+            for index in range(1, 10001):
+                name = draft_name if index == 1 else f"{draft_name}-{index}"
+                target = draft_root / name
+                if target.exists() or target.is_symlink():
+                    continue
+                try:
+                    source.rename(target)
+                except OSError:
+                    if target.exists():
+                        continue
+                    raise
+                draft_name = name
+                break
+            else:
+                raise FileExistsError(draft_name)
         except FileExistsError as exc:
             raise JianyingConfigurationError(
                 "Draft already exists; choose a different draft name"
@@ -565,6 +585,10 @@ class PyJianYingDraftBackend:
             raise
         except Exception as exc:
             raise JianyingWriteError(f"failed to create Jianying draft: {exc}") from exc
+
+        finally:
+            if stage is not None:
+                stage.cleanup()
 
         try:
             backend_version = package_version("pyJianYingDraft")

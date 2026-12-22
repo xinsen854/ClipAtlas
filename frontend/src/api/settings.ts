@@ -11,6 +11,8 @@ export type PublicSettingValue = {
 }
 
 export type PublicSettings = {
+  configuration_warning?: string | null
+  unreadable_secret_fields?: string[]
   library_provider: PublicSettingValue
   bailian_base_url: PublicSettingValue
   qwen_base_url: PublicSettingValue

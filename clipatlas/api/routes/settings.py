@@ -64,15 +64,21 @@ def _probe(request: Request) -> ServiceProbe:
     return cast(ServiceProbe, request.app.state.service_probe)
 
 
+def _check_destination(store: SettingsStore, service: str, url: str) -> None:
+    configured = getattr(store.public_snapshot(), service + "_base_url").value
+    if str(configured or "").strip().rstrip("/") != url.strip().rstrip("/"):
+        raise HTTPException(400, "服务地址已变更，请为新地址重新输入密钥。")
+
+
 def _effective_api_key(store: SettingsStore, body: ProbeSettingsRequest) -> str | None:
     typed_key = body.api_key.strip() if body.api_key is not None else ""
     if typed_key:
         return typed_key
-    if body.service == "video":
-        return store.resolve_secret("qwen_api_key")
-    if body.service == "embedding":
-        return store.resolve_secret("embedding_api_key")
-    return store.resolve_secret("speech_api_key")
+    service = "qwen" if body.service == "video" else body.service
+    key = store.resolve_secret(f"{service}_api_key")
+    if key:
+        _check_destination(store, service, body.base_url)
+    return key
 
 
 def _probe_request(store: SettingsStore, body: ProbeSettingsRequest) -> ServiceProbeRequest | None:
@@ -103,6 +109,11 @@ def update_settings(
     store = _store(request)
     if 'library_cache_root' in body.model_fields_set:
         raise HTTPException(status_code=400, detail='请使用缓存目录迁移入口，不能仅修改路径')
+    for service in ("bailian", "qwen", "embedding", "speech"):
+        attr = service + "_base_url"
+        if attr in body.model_fields_set and not (getattr(body, service + "_api_key") or "").strip():
+            if store.resolve_secret(service + "_api_key"):
+                _check_destination(store, service, getattr(body, attr) or "")
     store.update(body)
     return UpdateSettingsResponse(settings=store.public_snapshot())
 
@@ -152,6 +163,8 @@ async def detect_bailian_models(
             models=ServiceProbe._undetected_bailian_models(),
         )
 
+    if not typed_key:
+        _check_destination(_store(request), "bailian", body.base_url)
     result = await _probe(request).detect_bailian_models(
         api_key=api_key,
         base_url=body.base_url.strip(),

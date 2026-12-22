@@ -449,8 +449,15 @@ class CatalogStore:
             ).fetchall()
             if row["id"] not in keep_segment_ids
         ]
+        optional = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name IN ('catalog_segment_fallback_roles','catalog_visual_families')"
+            )
+        } if stale_ids else set()
         for segment_id in stale_ids:
             for table in (
+                *optional,
                 "catalog_embeddings",
                 "catalog_annotations",
                 "catalog_segment_frames",

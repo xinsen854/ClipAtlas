@@ -117,3 +117,26 @@ def test_environment_keys_are_not_persisted(tmp_path: Path) -> None:
     store.update(SettingsPatch(qwen_default_model="model"))
     assert store.resolve_secret("bailian_api_key") == "env-only"
     assert "env-only" not in path.read_text(encoding="utf-8")
+
+@pytest.mark.parametrize('bad', ['', '{', '[]', 'null'])
+def test_bad_file_preserved_until_explicit_save(tmp_path, bad):
+    path = tmp_path / 'settings.json'
+    path.write_text(bad, encoding='utf8')
+    store = SettingsStore(path, environment={})
+    store.migrate_windows_secrets()
+    store.apply_missing_environment()
+    assert store.public_snapshot().configuration_warning
+    assert path.read_text('utf8') == bad
+    store.update(SettingsPatch(qwen_default_model='new'))
+    assert next(tmp_path.glob('settings.json.*.bak')).read_text('utf8') == bad
+    assert store.read_persisted().qwen_default_model == 'new'
+
+
+def test_keep_unknown_settings(tmp_path):
+    path = tmp_path / 'settings.json'
+    path.write_text('{"future":42,"qwen_default_model":"old"}', encoding='utf8')
+    store = SettingsStore(path, environment={})
+    assert store.public_snapshot().configuration_warning
+    assert store.read_persisted().qwen_default_model == 'old'
+    store.update(SettingsPatch(qwen_default_model='new'))
+    assert json.loads(path.read_text('utf8'))['future'] == 42
