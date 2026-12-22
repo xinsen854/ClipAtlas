@@ -101,6 +101,7 @@ function response(payload: unknown, status = 200): Response {
 }
 
 function installFetch(options: { exportError?: string; initial?: typeof timeline } = {}) {
+  let mediaFailed = false
   let savedTimeline = clone(options.initial ?? timeline)
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -139,6 +140,8 @@ function installFetch(options: { exportError?: string; initial?: typeof timeline
       return response({ media_id: MEDIA_ID, source_uri: 'D:/media/replacement.mp4' })
     }
     if (url.endsWith(`/finecut/media/${UNAVAILABLE_MEDIA_ID}`)) {
+      if (mediaFailed) return response({ media_id: UNAVAILABLE_MEDIA_ID, source_uri: 'D:/media/back.mp4' })
+      mediaFailed = true
       return response({ detail: 'Temporary media error' }, 500)
     }
     if (url.endsWith('/finecut/edit/replace') && method === 'POST') {
@@ -452,6 +455,9 @@ describe('FineCut workspace', () => {
 
     const unavailable = findCard(root, 'UNAVAILABLE')
     expect(unavailable.textContent).toContain('素材不可用')
+    expect(findCard(root, 'DIRECT').draggable).toBe(true)
+    root.querySelector<HTMLButtonElement>('[data-retry-candidates]')!.click()
+    await vi.waitFor(() => expect(findCard(root, 'UNAVAILABLE').draggable).toBe(true))
     const replace = Array.from(unavailable.querySelectorAll<HTMLButtonElement>('button'))
       .find((button) => button.textContent === '替换当前镜头')
     expect(replace?.disabled).toBe(true)

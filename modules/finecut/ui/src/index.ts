@@ -447,6 +447,7 @@ function renderWorkspace(
     error: string | null
   },
   handlers: {
+    retryCandidates: () => void
     toggleFilter: () => void
     toggleLock: (clip: TimelineClip) => void
     rematch: (ids: string[]) => void
@@ -600,6 +601,13 @@ function renderWorkspace(
     candidatesPanel.append(el('div', 'finecut-empty', '正在读取当前句候选…'))
   } else {
     const visible = (state.candidates?.items ?? []).filter(visibleCandidate)
+    if (visible.some(item => state.mediaById[item.media_id] === null)) {
+      const retry = el('button', 'finecut-action', '重试不可用素材')
+      retry.type = 'button'
+      retry.dataset.retryCandidates = 'true'
+      retry.addEventListener('click', handlers.retryCandidates)
+      candidatesPanel.append(retry)
+    }
     NORMAL_LEVELS.forEach((level) => candidatesPanel.append(
       candidateSection(
         level,
@@ -1339,6 +1347,9 @@ export function mountFineCut(root: HTMLElement, options: FineCutMountOptions): (
         state.future = []
         state.notice = target.locked ? '已锁定，保存后生效' : '已解锁，保存后生效'
         render()
+      },
+      retryCandidates: () => {
+        if (state.selectedContextId) void loadCandidates(state.selectedContextId)
       },
       rematch: ids => { void rematch(ids) },
       selectSegment: (segment) => {

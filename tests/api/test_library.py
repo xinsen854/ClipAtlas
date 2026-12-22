@@ -121,6 +121,8 @@ def test_manual_scan_returns_report(tmp_path: Path) -> None:
         "unchanged": 4,
     }
     assert scanner.calls == 1
+    scanner.report = ScanReport(discovered=1, skipped=2)
+    assert client.post("/api/v1/library/scan").json()["skipped"] == 2
 
 
 def test_retry_failed_library_item(tmp_path: Path) -> None:

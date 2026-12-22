@@ -71,6 +71,7 @@ export type LibraryProcessingState = {
 }
 
 export type ScanReport = {
+  skipped?: number
   discovered: number
   changed: number
   missing: number

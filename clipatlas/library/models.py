@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 from clipatlas.domain.models import utc_now
 
@@ -49,6 +49,13 @@ class ScanReport(BaseModel):
     changed: int = 0
     missing: int = 0
     unchanged: int = 0
+
+    @model_serializer(mode="wrap")
+    def _report(self, serialize):
+        data = serialize(self)
+        if not self.skipped:
+            data.pop("skipped", None)  # Keep successful scans compatible with 1.3 clients.
+        return data
 
     def add(self, other: "ScanReport") -> "ScanReport":
         return ScanReport(
