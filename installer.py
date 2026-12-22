@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import shutil
 import subprocess
@@ -499,7 +500,13 @@ class InstallerApp:
             return
         except OSError as exc:
             self._show("dir")
-            messagebox.showerror("安装失败", f"请关闭正在运行的 ClipAtlas，检查目录权限和磁盘空间后重试。\n{exc}")
+            if exc.errno == errno.ENOSPC or getattr(exc, "winerror", None) in (39, 112):
+                hint = "磁盘空间不足，请释放安装盘空间或选择其他磁盘。"
+            elif isinstance(exc, PermissionError):
+                hint = "安装目录权限不足，请选择可写目录，或关闭占用文件的程序。"
+            else:
+                hint = "无法完成安装，请检查安装源和目标目录。"
+            messagebox.showerror("安装失败", f"{hint}\n{exc}")
             return
 
         self.progress["value"] = 100

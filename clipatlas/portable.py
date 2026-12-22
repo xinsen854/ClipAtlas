@@ -217,11 +217,23 @@ def _redirect_logs(log_dir: Path) -> None:
         pass
 
 
+def _notify_running() -> None:
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                None, "ClipAtlas 已在运行，请在任务栏打开已有窗口。", "ClipAtlas", 0x40,
+            )
+        except OSError as exc:
+            _log(f"无法显示重复启动提示：{exc}")
+
+
 def main() -> int:
     root, port = _prepare_environment()
     _redirect_logs(root / "data" / "logs")
     if not _acquire_single_instance_lock(root):
         _log("ClipAtlas 已在运行（同一数据目录），本次启动退出，避免双开写坏设置/素材库")
+        _notify_running()
         return 0
     _log(f"环境就绪：数据目录 {root / 'data'}，端口 {port}")
 

@@ -197,3 +197,17 @@ def test_get_item_returns_item_by_id_and_none_for_unknown_id(tmp_path: Path) -> 
 
     assert store.get_item(item.id) == item
     assert store.get_item(uuid4()) is None
+
+def test_indexed_lookup_batches_and_orders(tmp_path):
+    store = LibraryStore(tmp_path / 'lib.db')
+    root = store.add_root(tmp_path)
+    _observed(store, root.id, tmp_path / 'movie.mp4')
+    item = store.claim_next()
+    video = uuid4()
+    store.complete(item.id, video)
+    assert store.get_items_by_video_ids(set()) == []
+    ids = {uuid4() for _ in range(1200)} | {video}
+    assert [row.id for row in store.get_items_by_video_ids(ids)] == [item.id]
+    with store._connect() as db:
+        plan = db.execute("EXPLAIN QUERY PLAN SELECT * FROM library_items WHERE video_id=?", (str(video),))
+        assert any("idx_library_items_video_id" in row[3] for row in plan)

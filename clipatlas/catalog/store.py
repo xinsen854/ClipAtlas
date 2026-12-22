@@ -22,6 +22,10 @@ from clipatlas.retrieval.models import QueryEmbedding, SegmentEmbedding, VideoCh
 from clipatlas.video.models import IngestedVideo, MediaMetadata
 
 
+def _literal_pattern(keyword: str) -> str:
+    return "%" + keyword.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
 class VideoAnnotationStats(BaseModel):
     segments_total: int
     annotated: int
@@ -805,17 +809,14 @@ class CatalogStore:
         score_params: list[object] = []
         where_params: list[object] = []
         for keyword in keywords[:32]:
-            like = f"%{keyword}%"
-            condition = (
-                "(description LIKE ? OR objects_json LIKE ? "
-                "OR actions_json LIKE ? OR scene_json LIKE ? "
-                "OR facts_json LIKE ? OR characters_json LIKE ? "
-                "OR emotions_json LIKE ? OR ocr_json LIKE ?)"
-            )
+            like = _literal_pattern(keyword)
+            columns = ("description", "objects_json", "actions_json", "scene_json",
+                       "facts_json", "characters_json", "emotions_json", "ocr_json")
+            condition = "(" + " OR ".join(f"{col} LIKE ? ESCAPE '!'" for col in columns) + ")"
             clauses.append(condition)
             score_clauses.append(f"CASE WHEN {condition} THEN 1 ELSE 0 END")
-            score_params.extend([like] * 8)
-            where_params.extend([like] * 8)
+            score_params.extend([like] * len(columns))
+            where_params.extend([like] * len(columns))
         where = f"({' OR '.join(clauses)})"
         video_params: list[object] = []
         if video_ids is not None:
@@ -868,8 +869,8 @@ class CatalogStore:
         clauses: list[str] = []
         params: list[object] = []
         for keyword in keywords[:16]:
-            clauses.append("v.filename LIKE ?")
-            params.append(f"%{keyword}%")
+            clauses.append("v.filename LIKE ? ESCAPE '!'")
+            params.append(_literal_pattern(keyword))
         where = "(" + " OR ".join(clauses) + ")"
         if video_ids is not None:
             if not video_ids:

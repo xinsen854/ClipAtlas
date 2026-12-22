@@ -61,6 +61,9 @@ class LibraryStore:
                 CREATE INDEX IF NOT EXISTS idx_library_items_status_created
                 ON library_items(status, created_at);
 
+                CREATE INDEX IF NOT EXISTS idx_library_items_video_id
+                ON library_items(video_id);
+
                 CREATE TABLE IF NOT EXISTS library_metadata (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -226,6 +229,22 @@ class LibraryStore:
                 (str(canonical),),
             ).fetchone()
         return self._item_from_row(row) if row is not None else None
+
+    def get_items_by_video_ids(self, video_ids: set[UUID]) -> list[LibraryItem]:
+        if not video_ids:
+            return []
+        keys = sorted(map(str, video_ids))
+        items = []
+        with self._connect() as connection:
+            for start in range(0, len(keys), 800):
+                batch = keys[start:start + 800]
+                placeholders = ",".join("?" for _ in batch)
+                rows = connection.execute(
+                    f"SELECT * FROM library_items WHERE video_id IN ({placeholders}) "
+                    "ORDER BY created_at, id", batch,
+                )
+                items.extend(self._item_from_row(row) for row in rows)
+        return items
 
     def get_item(self, item_id: UUID) -> LibraryItem | None:
         with self._connect() as connection:

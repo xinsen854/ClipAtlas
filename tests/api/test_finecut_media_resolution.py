@@ -13,8 +13,11 @@ class _LibraryStore:
     def __init__(self, items: list[LibraryItem]) -> None:
         self.items = items
 
-    def list_items(self, *, limit: int = 100, offset: int = 0, **_: object) -> list[LibraryItem]:
-        return self.items[offset : offset + limit]
+    def get_items_by_video_ids(self, video_ids):
+        return [item for item in self.items if item.video_id in video_ids]
+
+    def get_item_by_path(self, path):
+        return next((item for item in self.items if item.source_path == str(path.resolve())), None)
 
 
 def test_local_path_identity_reuses_existing_library_resource(tmp_path) -> None:

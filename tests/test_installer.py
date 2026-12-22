@@ -1,3 +1,4 @@
+import errno
 import subprocess
 from unittest.mock import MagicMock, patch
 
@@ -148,3 +149,17 @@ def test_running_executable_is_not_writable():
     import sys
     from pathlib import Path
     assert not installer._probe_writable(Path(sys.executable))
+
+@pytest.mark.parametrize("exc, text", [
+    (PermissionError("blocked"), "权限不足"),
+    (OSError(errno.ENOSPC, "full"), "磁盘空间不足"),
+])
+def test_install_failure_specific_message_preserves_install(tmp_path, exc, text):
+    src, dst = _make_install(tmp_path)
+    app = MagicMock(app_dir=src)
+    with patch.object(installer.shutil, "copy2", side_effect=exc), patch.object(installer.messagebox, "showerror") as error:
+        installer.InstallerApp._do_copy(app, dst)
+    assert text in error.call_args.args[1]
+    assert (dst / "data/user").read_text() == "mine"
+    assert (dst / "ClipAtlas.exe").read_bytes() == b"OLD-EXE"
+    app._create_shortcuts.assert_not_called()
