@@ -224,11 +224,16 @@ def make_shortcut(path: Path, executable: Path, arguments: str) -> None:
         return "'" + str(value).replace("'", "''") + "'"
     script = ("$ErrorActionPreference = 'Stop'\n"
               "$w = New-Object -ComObject WScript.Shell\n"
-              f"$s = $w.CreateShortcut({quote(path)})\n"
+              # WScript.Save can fail for filenames outside the system code page.
+              "$tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.lnk')\n"
+              "try {\n"
+              "$s = $w.CreateShortcut($tmp)\n"
               f"$s.TargetPath = {quote(executable)}\n"
               f"$s.Arguments = {quote(arguments)}\n"
               f"$s.WorkingDirectory = {quote(executable.parent)}\n"
               "$s.Save()\n"
+              f"[IO.File]::Copy($tmp, {quote(path)}, $true)\n"
+              "} finally { [IO.File]::Delete($tmp) }\n"
               f"if (-not (Test-Path -LiteralPath {quote(path)} -PathType Leaf)) "
               "{ throw 'Shortcut not saved' }\n")
     try:
